@@ -1,9 +1,9 @@
 // TODOS os dados do produtor. Preencha só este bloco: o resto é gerado (corre sozinho antes de compilar).
 // Só a chave PÚBLICA do Supabase (anon ou publishable), nunca a secreta.
 const DADOS = {
-  dominio: '',          // ex.: 'exemplo.ao'
-  supabaseUrl: '',      // ex.: 'https://abc.supabase.co'
-  chavePublica: '',
+  dominio: 'dh-sfact-site-ngo3.vercel.app',          // ex.: 'exemplo.ao'
+  supabaseUrl: 'https://jxoynwoirnyvxixhtcfu.supabase.co',      // ex.: 'https://abc.supabase.co'
+  chavePublica: 'sb_publishable_KMkPT0a9FG0uKkwytD4Rcg_nHf0QGRx',
   produtorNome: 'DOMINGOS HUMBA – COMÉRCIO E PRESTAÇÃO DE SERVIÇOS, SU, LDA.',
   produtorNif: '5003085775',
   banco: { titular: '', banco: '', iban: '' },
