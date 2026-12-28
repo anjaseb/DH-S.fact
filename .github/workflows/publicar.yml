@@ -1,0 +1,82 @@
+name: Publicar versão
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: windows-latest
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Usar o Perl da Strawberry
+        shell: pwsh
+        run: |
+          "C:\Strawberry\perl\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "C:\Strawberry\c\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      # Falha cedo, com mensagem clara, se algo da preparação estiver por fazer.
+      - name: Verificar versão, chave pública e segredos
+        shell: bash
+        run: |
+          node -e "
+          const fs=require('fs');
+          const etiqueta=process.env.GITHUB_REF_NAME.replace(/^v/,'');
+          const pkg=JSON.parse(fs.readFileSync('package.json','utf8')).version;
+          const conf=JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json','utf8'));
+          const cargo=(fs.readFileSync('src-tauri/Cargo.toml','utf8').match(/^version\s*=\s*\"([^\"]+)\"/m)||[])[1];
+          const erros=[];
+          if(pkg!==etiqueta)erros.push('package.json tem '+pkg+' e a etiqueta é '+etiqueta);
+          if(conf.version!==etiqueta)erros.push('tauri.conf.json tem '+conf.version+' e a etiqueta é '+etiqueta);
+          if(cargo!==etiqueta)erros.push('Cargo.toml tem '+cargo+' e a etiqueta é '+etiqueta);
+          if(!conf.plugins.updater.pubkey||conf.plugins.updater.pubkey.includes('SUBSTITUIR'))erros.push('falta a chave pública de actualização em tauri.conf.json (ver ferramentas/LEIA-ME.md)');
+          if(!fs.existsSync('package-lock.json'))erros.push('falta o package-lock.json (corra o workflow Fixar versões)');
+          if(!fs.existsSync('src-tauri/Cargo.lock'))erros.push('falta o src-tauri/Cargo.lock (corra o workflow Fixar versões)');
+          if(!process.env.TAURI_SIGNING_PRIVATE_KEY)erros.push('falta o segredo TAURI_SIGNING_PRIVATE_KEY no GitHub');
+          if(erros.length){erros.forEach(e=>console.error('ERRO: '+e));process.exit(1)}
+          "
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Testes
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Compilar e assinar o instalador
+        run: npm run build -- --config src-tauri/tauri.publicar.conf.json
+
+      - name: Gerar latest.json
+        shell: bash
+        run: |
+          node ferramentas/gerar-latest.mjs \
+            --pasta src-tauri/target/release/bundle/nsis \
+            --url-base "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}" \
+            --saida latest.json
+
+      - name: Criar a Release
+        shell: bash
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            src-tauri/target/release/bundle/nsis/*-setup.exe \
+            src-tauri/target/release/bundle/nsis/*-setup.exe.sig \
+            latest.json \
+            --title "DH s.fact ${{ github.ref_name }}" \
+            --notes "Nova versão do DH s.fact."

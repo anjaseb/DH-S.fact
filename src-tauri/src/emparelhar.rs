@@ -1,0 +1,328 @@
+//! Emparelhamento de aparelhos com o PC principal, pela rede local e sempre cifrado (TLS).
+//! O servidor só fica à escuta enquanto há um convite (5 minutos, uma única utilização).
+//! O QR leva o endereço, o código e a impressão digital do certificado, que o aparelho deve conferir.
+//! Pedido (uma linha JSON): {"codigo": "...", "nome": "..."}. Resposta: {"token": "..."} ou {"erro": "..."}.
+use crate::cmds::{bloquear, exigir};
+use crate::db::Guarda;
+use argon2::password_hash::rand_core::{OsRng, RngCore};
+use rusqlite::{params, Connection};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, UdpSocket};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tauri::{Manager, State};
+
+/// Porta fixa onde o PC recebe os códigos lidos pelos aparelhos emparelhados.
+const PORTA_ENVIO: u16 = 47615;
+static LIDOS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Aceita um código só de um aparelho emparelhado e não bloqueado.
+fn receber(c: &Connection, token: &str, codigo: &str) -> Result<(), String> {
+    let ok: bool = c
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM dispositivo WHERE token_resumo = ?1 AND bloqueado = 0)",
+            params![hex(&Sha256::digest(token.as_bytes()))],
+            |r| r.get(0),
+        )
+        .map_err(txt)?;
+    if !ok {
+        return Err("Aparelho não autorizado.".into());
+    }
+    let codigo = codigo.trim();
+    if codigo.is_empty() || codigo.len() > 100 || codigo.chars().any(char::is_control) {
+        return Err("Código inválido.".into());
+    }
+    let mut fila = LIDOS.lock().map_err(txt)?;
+    if fila.len() >= 50 {
+        return Err("O PC não está a receber. Abra o ecrã de venda.".into());
+    }
+    fila.push(codigo.to_string());
+    Ok(())
+}
+
+/// Fica à escuta enquanto o programa está aberto (começa quando a base de dados estiver disponível).
+pub fn iniciar_recepcao(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let tls = loop {
+            let par = {
+                let estado = app.state::<Guarda>();
+                let g = bloquear(&estado);
+                g.ok().and_then(|g| g.conn.as_ref().and_then(|c| certificado(c).ok()))
+            };
+            if let Some((cert, chave)) = par {
+                match config_tls(cert, chave) {
+                    Ok(t) => break t,
+                    Err(_) => return,
+                }
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        };
+        let Ok(escuta) = TcpListener::bind(("0.0.0.0", PORTA_ENVIO)) else { return };
+        for tcp in escuta.incoming().flatten() {
+            atender(tcp, tls.clone(), |pedido| {
+                let estado = app.state::<Guarda>();
+                let g = bloquear(&estado)?;
+                let c = g.conn.as_ref().ok_or("Base de dados indisponível.")?;
+                receber(c, pedido["token"].as_str().unwrap_or(""), pedido["produto"].as_str().unwrap_or(""))?;
+                Ok(json!({ "ok": true }))
+            });
+        }
+    });
+}
+
+/// O ecrã vai buscar os códigos recebidos (só com sessão iniciada).
+#[tauri::command]
+pub fn codigos_lidos(estado: State<'_, Guarda>) -> Result<Vec<String>, String> {
+    let g = bloquear(&estado)?;
+    exigir(&g, false)?;
+    Ok(std::mem::take(&mut *LIDOS.lock().map_err(txt)?))
+}
+
+/// Uma ligação: lê uma linha JSON e responde com outra. Devolve true se o pedido foi aceite.
+fn atender(tcp: std::net::TcpStream, tls: Arc<rustls::ServerConfig>, tratar: impl FnOnce(&Value) -> Result<Value, String>) -> bool {
+    let _ = tcp.set_nonblocking(false);
+    let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = tcp.set_write_timeout(Some(Duration::from_secs(5)));
+    let Ok(sessao) = rustls::ServerConnection::new(tls) else { return false };
+    let mut fluxo = rustls::StreamOwned::new(sessao, tcp);
+    let mut linha = String::new();
+    if BufReader::new((&mut fluxo).take(1024)).read_line(&mut linha).is_err() {
+        return false;
+    }
+    let resultado = tratar(&serde_json::from_str(&linha).unwrap_or(Value::Null));
+    let feito = resultado.is_ok();
+    let _ = writeln!(fluxo, "{}", resultado.unwrap_or_else(|erro| json!({ "erro": erro })));
+    fluxo.conn.send_close_notify();
+    let _ = fluxo.flush();
+    feito
+}
+
+const VALIDADE: Duration = Duration::from_secs(300);
+/// Cada convite novo (ou cancelamento) invalida o anterior.
+static CONVITE: AtomicU64 = AtomicU64::new(0);
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+fn de_hex(s: &str) -> Vec<u8> {
+    (0..s.len() / 2).filter_map(|i| u8::from_str_radix(s.get(2 * i..2 * i + 2)?, 16).ok()).collect()
+}
+fn aleatorio(n: usize) -> String {
+    let mut b = vec![0u8; n];
+    OsRng.fill_bytes(&mut b);
+    hex(&b)
+}
+fn txt<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+/// Certificado do PC principal: criado uma vez e guardado na base cifrada, para não mudar.
+fn certificado(c: &Connection) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let ler = |chave: &str| -> Result<String, String> {
+        c.query_row("SELECT COALESCE((SELECT valor FROM configuracao WHERE chave = ?1), '')", params![chave], |r| r.get(0))
+            .map_err(txt)
+    };
+    let (cert, chave) = (ler("lan_cert")?, ler("lan_chave")?);
+    if !cert.is_empty() && !chave.is_empty() {
+        return Ok((de_hex(&cert), de_hex(&chave)));
+    }
+    let novo = rcgen::generate_simple_self_signed(vec!["dh-sfact.local".to_string()]).map_err(txt)?;
+    let (cert, chave) = (novo.cert.der().to_vec(), novo.key_pair.serialize_der());
+    for (k, v) in [("lan_cert", &cert), ("lan_chave", &chave)] {
+        c.execute(
+            "INSERT INTO configuracao (chave, valor) VALUES (?1, ?2) ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor",
+            params![k, hex(v)],
+        )
+        .map_err(txt)?;
+    }
+    Ok((cert, chave))
+}
+
+fn config_tls(cert: Vec<u8>, chave: Vec<u8>) -> Result<Arc<rustls::ServerConfig>, String> {
+    let fornecedor = Arc::new(rustls::crypto::ring::default_provider());
+    rustls::ServerConfig::builder_with_provider(fornecedor)
+        .with_safe_default_protocol_versions()
+        .map_err(txt)?
+        .with_no_client_auth()
+        .with_single_cert(vec![CertificateDer::from(cert)], PrivateKeyDer::from(PrivatePkcs8KeyDer::from(chave)))
+        .map(Arc::new)
+        .map_err(txt)
+}
+
+/// Regista o aparelho e devolve o seu segredo. Na base fica apenas o resumo do segredo.
+fn registar(c: &Connection, nome: &str) -> Result<String, String> {
+    let nome: String = nome.trim().chars().filter(|x| !x.is_control()).take(40).collect();
+    if nome.is_empty() {
+        return Err("O aparelho precisa de um nome.".into());
+    }
+    let token = aleatorio(32);
+    c.execute(
+        "INSERT INTO dispositivo (nome, token_resumo, criado_em) VALUES (?1, ?2, datetime('now', 'localtime'))",
+        params![nome, hex(&Sha256::digest(token.as_bytes()))],
+    )
+    .map_err(txt)?;
+    Ok(token)
+}
+
+/// Atende ligações até um aparelho apresentar o código certo, o prazo acabar ou o convite mudar.
+fn servir(
+    escuta: TcpListener,
+    tls: Arc<rustls::ServerConfig>,
+    codigo: String,
+    prazo: Instant,
+    valido: impl Fn() -> bool,
+    mut aceitar: impl FnMut(&str) -> Result<String, String>,
+) {
+    if escuta.set_nonblocking(true).is_err() {
+        return;
+    }
+    while Instant::now() < prazo && valido() {
+        let Ok((tcp, _)) = escuta.accept() else {
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        };
+        let feito = atender(tcp, tls.clone(), |pedido| {
+            // O convite pode ter sido cancelado enquanto o pedido chegava.
+            if !valido() || pedido["codigo"].as_str() != Some(codigo.as_str()) {
+                return Err("Código inválido.".into());
+            }
+            aceitar(pedido["nome"].as_str().unwrap_or("")).map(|token| json!({ "token": token }))
+        });
+        if feito {
+            break;
+        }
+    }
+}
+
+/// Endereço deste PC na rede local (não envia nada: só pergunta ao sistema que interface usaria).
+fn endereco_local() -> Result<String, String> {
+    let s = UdpSocket::bind("0.0.0.0:0").map_err(txt)?;
+    s.connect("192.168.255.255:9").or_else(|_| s.connect("10.255.255.255:9")).map_err(|_| "Este PC não está ligado a uma rede local.".to_string())?;
+    Ok(s.local_addr().map_err(txt)?.ip().to_string())
+}
+
+#[tauri::command]
+pub fn criar_convite(app: tauri::AppHandle, estado: State<'_, Guarda>) -> Result<crate::impressao::Qr, String> {
+    let (cert, chave) = {
+        let g = bloquear(&estado)?;
+        certificado(exigir(&g, true)?)?
+    };
+    let ip = endereco_local()?;
+    let escuta = TcpListener::bind("0.0.0.0:0").map_err(txt)?;
+    let porta = escuta.local_addr().map_err(txt)?.port();
+    let codigo = aleatorio(16);
+    let texto = json!({ "v": 1, "ip": ip, "porta": porta, "envio": PORTA_ENVIO, "codigo": codigo, "cert": hex(&Sha256::digest(&cert)) }).to_string();
+    let qr = crate::impressao::gerar_qr(&texto)?;
+    let tls = config_tls(cert, chave)?;
+    let numero = CONVITE.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
+        servir(escuta, tls, codigo, Instant::now() + VALIDADE, || CONVITE.load(Ordering::SeqCst) == numero, |nome| {
+            let estado = app.state::<Guarda>();
+            let g = bloquear(&estado)?;
+            registar(g.conn.as_ref().ok_or("Base de dados indisponível.")?, nome)
+        })
+    });
+    Ok(qr)
+}
+
+#[tauri::command]
+pub fn cancelar_convite(estado: State<'_, Guarda>) -> Result<(), String> {
+    let g = bloquear(&estado)?;
+    exigir(&g, true)?;
+    CONVITE.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+pub struct Aparelho {
+    id: i64,
+    nome: String,
+    criado_em: String,
+    bloqueado: bool,
+}
+
+#[tauri::command]
+pub fn listar_aparelhos(estado: State<'_, Guarda>) -> Result<Vec<Aparelho>, String> {
+    let g = bloquear(&estado)?;
+    let c = exigir(&g, true)?;
+    let mut q = c.prepare("SELECT id, nome, criado_em, bloqueado FROM dispositivo ORDER BY id").map_err(txt)?;
+    let r = q
+        .query_map([], |r| Ok(Aparelho { id: r.get(0)?, nome: r.get(1)?, criado_em: r.get(2)?, bloqueado: r.get(3)? }))
+        .map_err(txt)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(txt);
+    r
+}
+
+#[tauri::command]
+pub fn bloquear_aparelho(estado: State<'_, Guarda>, id: i64, bloqueado: bool) -> Result<(), String> {
+    let g = bloquear(&estado)?;
+    exigir(&g, true)?
+        .execute("UPDATE dispositivo SET bloqueado = ?2 WHERE id = ?1", params![id, bloqueado])
+        .map(|_| ())
+        .map_err(txt)
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use std::net::TcpStream;
+
+    fn pedir(porta: u16, cert: &[u8], linha: String) -> Value {
+        let mut raizes = rustls::RootCertStore::empty();
+        raizes.add(CertificateDer::from(cert.to_vec())).unwrap();
+        let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(raizes)
+            .with_no_client_auth();
+        let nome = rustls::pki_types::ServerName::try_from("dh-sfact.local").unwrap();
+        let sessao = rustls::ClientConnection::new(Arc::new(cfg), nome).unwrap();
+        let mut f = rustls::StreamOwned::new(sessao, TcpStream::connect(("127.0.0.1", porta)).unwrap());
+        writeln!(f, "{linha}").unwrap();
+        let mut r = String::new();
+        BufReader::new(f).read_line(&mut r).unwrap();
+        serde_json::from_str(&r).unwrap()
+    }
+
+    #[test]
+    fn so_recebe_de_aparelho_autorizado() {
+        let mut c = Connection::open_in_memory().unwrap();
+        crate::db::migrar(&mut c).unwrap();
+        let token = registar(&c, "Telemóvel").unwrap();
+        assert!(receber(&c, "outro", "123").is_err());
+        receber(&c, &token, " 5601234 ").unwrap();
+        assert_eq!(LIDOS.lock().unwrap().pop().as_deref(), Some("5601234"));
+        c.execute("UPDATE dispositivo SET bloqueado = 1", []).unwrap();
+        assert!(receber(&c, &token, "123").is_err());
+    }
+
+    #[test]
+    fn so_o_codigo_certo_emparelha_e_uma_so_vez() {
+        let mut c = Connection::open_in_memory().unwrap();
+        crate::db::migrar(&mut c).unwrap();
+        let (cert, chave) = certificado(&c).unwrap();
+        assert_eq!(certificado(&c).unwrap().0, cert);
+        let escuta = TcpListener::bind("127.0.0.1:0").unwrap();
+        let porta = escuta.local_addr().unwrap().port();
+        let tls = config_tls(cert.clone(), chave).unwrap();
+        let servidor = std::thread::spawn(move || {
+            servir(escuta, tls, "certo".into(), Instant::now() + Duration::from_secs(20), || true, |n| registar(&c, n));
+            c
+        });
+        assert!(pedir(porta, &cert, r#"{"codigo":"errado","nome":"X"}"#.into())["erro"].is_string());
+        let ok = pedir(porta, &cert, r#"{"codigo":"certo","nome":"Balcão 2"}"#.into());
+        assert_eq!(ok["token"].as_str().unwrap().len(), 64);
+        let c = servidor.join().unwrap();
+        let (n, resumo): (String, String) = c
+            .query_row("SELECT nome, token_resumo FROM dispositivo", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!(n, "Balcão 2");
+        assert_ne!(resumo, ok["token"].as_str().unwrap());
+        assert!(TcpStream::connect(("127.0.0.1", porta)).is_err());
+    }
+}

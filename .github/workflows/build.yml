@@ -1,0 +1,83 @@
+name: Compilar DH s.fact
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # A base de dados cifrada (SQLCipher) compila o OpenSSL, que precisa do Perl completo.
+      - name: Usar o Perl da Strawberry
+        shell: pwsh
+        run: |
+          "C:\Strawberry\perl\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "C:\Strawberry\c\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Verificar o Perl
+        shell: pwsh
+        run: |
+          Get-Command perl | Format-List Source
+          perl -v
+
+      - name: Instalar dependências
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            echo "::warning::Falta o package-lock.json: corra o workflow 'Fixar versões'."
+            npm install
+          fi
+          if [ ! -f src-tauri/Cargo.lock ]; then
+            echo "::warning::Falta o src-tauri/Cargo.lock: corra o workflow 'Fixar versões'."
+          fi
+
+      - name: Compilar instalador
+        run: npm run build
+
+      - name: Guardar instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: dh-sfact-instalador-windows
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+      - name: Guardar os sites já preenchidos
+        uses: actions/upload-artifact@v4
+        with:
+          name: sites
+          path: |
+            web
+            site-produtor
+            supabase/precos.sql
+
+      - name: Guardar ficheiros de bloqueio de versões
+        uses: actions/upload-artifact@v4
+        with:
+          name: ficheiros-de-bloqueio
+          path: |
+            package-lock.json
+            src-tauri/Cargo.lock
+
+      # Testes automáticos (cifra da base de dados, migrações, validações).
+      # Correm depois de o instalador ficar guardado, para não o perder se um teste falhar.
+      - name: Testes
+        run: cargo test --manifest-path src-tauri/Cargo.toml

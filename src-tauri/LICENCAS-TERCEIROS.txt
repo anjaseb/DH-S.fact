@@ -1,0 +1,1 @@
+Este ficheiro é gerado na compilação (ferramentas/gerar-licencas.mjs).

@@ -1,0 +1,21 @@
+﻿TERMOS DE LICENÇA DE UTILIZAÇÃO – DH s.fact
+RASCUNHO: a rever por um jurista antes de vender.
+
+1. Licença. O cliente recebe o direito de usar o programa na sua empresa. O programa continua a pertencer ao produtor. Não é permitido revender, copiar para terceiros nem contornar os limites do plano.
+2. Planos. O plano é associado ao NIF da empresa e activado depois de confirmado o pagamento. No fim do prazo, o programa passa às condições do plano grátis. Os dados ficam no computador do cliente.
+3. Valor fiscal. Enquanto o programa não tiver número de certificação da AGT, os documentos emitidos não têm valor fiscal.
+4. Responsabilidade do cliente. Manter cópias de segurança, proteger as senhas, confirmar os dados dos documentos e cumprir as obrigações fiscais.
+5. Garantia e responsabilidade. O programa é fornecido tal como está. Na medida permitida pela lei, o produtor não responde por lucros cessantes nem por perdas de dados evitáveis com cópias de segurança.
+6. Lei aplicável. Aplica-se a lei angolana.
+
+
+POLÍTICA DE PRIVACIDADE – DH s.fact
+RASCUNHO: a rever por um jurista antes de vender.
+
+1. Dados no computador. Empresa, utilizadores, clientes, vendas e compras ficam numa base de dados cifrada no computador do cliente.
+2. Dados enviados. Só com o acesso online configurado são enviados para o servidor (Supabase): documentos (incluindo nome e NIF dos clientes), recibos, artigos, compras, fornecedores, caixa (incluindo nomes dos utilizadores), contas a pagar e lucro.
+3. Planos. O pedido de plano envia o NIF, o plano e a referência do pagamento.
+4. Finalidade. Os dados servem apenas para o funcionamento do programa e dos planos. Não são vendidos.
+5. Papéis. A empresa cliente é responsável pelos dados dos seus clientes; o produtor trata-os por conta dela.
+6. Direitos. Os pedidos de acesso, correcção ou eliminação são feitos ao produtor, nos termos da Lei n.º 22/11, de 17 de Junho (Protecção de Dados Pessoais).
+7. Contacto. [PREENCHER: nome, NIF, email e telefone do produtor]

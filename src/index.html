@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="pt-AO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DH s.fact</title><link rel="stylesheet" href="css/styles.css"></head><body>
+
+<div id="gate" class="gate">
+<section id="g-erro" class="gbox" hidden>
+<div class="brand dark"><img class="marca-img" src="img/logo.png" alt=""><b class="nome">DH<small>S.fact</small></b></div>
+<h1>Não foi possível abrir os dados</h1>
+<p class="err" id="g-erro-txt"></p>
+<p class="sub">Os dados não foram alterados. Se o problema continuar, envie esta mensagem a quem desenvolve o programa.</p>
+<p class="sub">Se tem uma cópia de segurança, pode restaurá-la neste computador.</p>
+<button class="btn" type="button" id="g-restaurar-erro">Restaurar de uma cópia de segurança…</button>
+</section>
+
+<section id="g-browser" class="gbox" hidden>
+<div class="brand dark"><img class="marca-img" src="img/logo.png" alt=""><b class="nome">DH<small>S.fact</small></b></div>
+<h1>Modo navegador</h1>
+<p class="sub">A base de dados cifrada só existe na aplicação instalada. Aqui pode apenas ver o layout, sem guardar nada.</p>
+<button class="btn pri" id="g-demo">Ver só o layout</button>
+</section>
+
+<section id="g-setup" class="gbox wide" hidden>
+<div class="brand dark"><img class="marca-img" src="img/logo.png" alt=""><b class="nome">DH<small>S.fact</small></b></div>
+<h1>Configuração inicial</h1>
+<p class="sub">Preencha os dados da empresa e crie o administrador. Isto só se faz uma vez.</p>
+<p class="sub">Já usava o DH s.fact noutro computador? <button class="link" type="button" id="g-restaurar-setup">Restaurar a partir de uma cópia de segurança</button></p>
+<form id="f-setup" class="f" novalidate>
+<h2>Empresa</h2>
+<div class="cols2">
+<label>Nome da empresa<input name="empresa_nome" maxlength="120" required autocomplete="off"></label>
+<label>NIF<input name="empresa_nif" maxlength="14" required autocomplete="off"></label>
+</div>
+<label>Morada<input name="empresa_morada" maxlength="200" required autocomplete="off"></label>
+<div class="cols2">
+<label>Telefone (opcional)<input name="empresa_telefone" maxlength="30" autocomplete="off"></label>
+<label>Email (opcional)<input name="empresa_email" maxlength="120" autocomplete="off"></label>
+</div>
+<h2>Primeiro estabelecimento</h2>
+<div class="cols2">
+<label>Nome<input name="sede_nome" maxlength="80" value="Sede" required autocomplete="off"></label>
+<label>Morada<input name="sede_morada" maxlength="200" required autocomplete="off"></label>
+</div>
+<h2>Administrador</h2>
+<div class="cols2">
+<label>Nome completo<input name="admin_nome" maxlength="80" required autocomplete="off"></label>
+<label>Utilizador<input name="admin_utilizador" maxlength="30" required autocomplete="off"></label>
+</div>
+<div class="cols2">
+<label>Senha (mínimo 10 caracteres)<input type="password" name="admin_senha" required autocomplete="new-password"></label>
+<label>Repetir senha<input type="password" name="admin_senha2" required autocomplete="new-password"></label>
+</div>
+<p class="err" hidden></p>
+<div class="acts"><button class="btn pri" type="submit">Criar e entrar</button></div>
+</form>
+</section>
+
+<section id="g-login" class="gbox" hidden>
+<div class="brand dark"><img class="marca-img" src="img/logo.png" alt=""><b class="nome">DH<small>S.fact</small></b></div>
+<h1>Entrar</h1>
+<form id="f-login" class="f" novalidate>
+<label>Utilizador<input name="utilizador" required autocomplete="username"></label>
+<label>Senha<input type="password" name="senha" required autocomplete="current-password"></label>
+<p class="err" hidden></p>
+<div class="acts"><button class="btn pri" type="submit">Entrar</button></div>
+</form>
+</section>
+</div>
+
+<div class="app" id="app" hidden>
+<aside class="nav">
+<div class="brand"><img class="marca-img" src="img/logo.png" alt=""><b class="nome">DH<small>S.fact</small></b></div>
+<a class="cta" href="#nova">Nova factura</a>
+<nav>
+<a href="#painel">Painel</a>
+<small>Vendas</small>
+<a href="#documentos">Documentos</a><a href="#clientes">Clientes</a><a href="#artigos">Artigos</a><a href="#pagamentos">Pagamentos</a><a href="#caixa">Caixa</a><a href="#contratos" data-admin>Contratos</a>
+<small data-admin>Compras</small><a href="#fornecedores" data-admin>Fornecedores</a><a href="#compras" data-admin>Compras</a><a href="#contas" data-admin>Contas a pagar</a><a href="#lucro" data-admin>Lucro</a>
+<small>Fiscal</small>
+<a href="#agt">Envios à AGT<i id="agt-n">3</i></a><a href="#ajuda">Ajuda</a><a href="#relatorios" data-admin>Relatórios</a><a href="#definicoes" data-admin>Definições</a>
+<small data-admin>Gestão</small><a href="#administracao" data-admin>Administração</a><a href="#planos" data-admin>Planos</a>
+</nav>
+<div class="who"><span class="av" id="w-av">?</span><div><b id="w-nome"></b><span id="w-emp"></span></div><button id="sair" class="lnk" title="Terminar sessão">Sair</button></div>
+</aside>
+<div class="main">
+<header class="top">
+<input class="search" id="busca" placeholder="Pesquisar cliente, artigo ou NIF" aria-label="Pesquisar">
+<select id="est" aria-label="Estabelecimento"></select>
+<button class="sync" id="sync" title="Alternar estado de demonstração"><i></i>Ligado à AGT</button>
+<button class="btn" id="sistema" data-admin hidden></button>
+<button class="btn" id="dispositivo" title="Este dispositivo" hidden></button>
+<button class="btn" id="aparelhos" data-admin hidden>Aparelhos</button>
+<button class="btn" id="validades">Validades</button>
+<button class="btn" id="armazens">Armazéns</button>
+<button class="btn" id="contingencia" hidden></button>
+<button class="btn" id="theme">Tema</button>
+</header>
+<main>
+
+<section class="view" id="painel">
+<div class="head"><div><h1>Painel <span class="b wn" id="p-demo">Demonstração</span></h1><p class="sub" id="hoje"></p></div><a class="btn pri" href="#nova">Nova factura</a></div>
+<p class="box mt" id="plano-fim" role="status" hidden></p>
+<div class="box mt" id="inicio" hidden><h2>Primeiros passos</h2><ul class="q" id="inicio-passos"></ul>
+<details><summary>Como aderir à facturação electrónica na AGT</summary>
+<ol>
+<li>Confirme junto da AGT que o NIF da empresa está activo e aderido à facturação electrónica, e desde quando é obrigatória para si.</li>
+<li>Obtenha na AGT a chave de assinatura e os dados de acesso da empresa. Não os envie por mensagem a ninguém.</li>
+<li>Faça os passos acima: chave, estabelecimentos e séries. Cada computador precisa de séries próprias.</li>
+<li>Em <a href="#agt">Envios à AGT</a>, configure a ligação e emita um documento de teste no ambiente de testes da AGT, se lho derem.</li>
+<li>Confirme que o documento fica <strong>Validado</strong>. Se ficar Rejeitado, leia o motivo e use «Corrigir».</li>
+</ol>
+<p class="sub">Este guia não substitui as instruções da AGT. Enquanto o programa não tiver número de certificação, os documentos não têm valor fiscal.</p>
+</details></div>
+<div class="kpis">
+<div><span class="sub">Facturado este mês</span><b id="k-fact">4.820.500 Kz</b></div>
+<div><span class="sub">Por receber</span><b id="k-rec">1.265.000 Kz</b></div>
+<div><span class="sub">Recebido (facturas do mês)</span><b id="k-pago">3.555.500 Kz</b></div>
+<div><span class="sub">Documentos emitidos no mês</span><b id="k-n">38</b></div>
+</div>
+<div class="grid">
+<div class="box"><h2>Documentos recentes</h2><table><thead><tr><th>Número</th><th>Cliente</th><th class="r">Total</th><th>AGT</th></tr></thead><tbody id="t-rec"></tbody></table></div>
+<div class="box"><h2>Facturação dos últimos 6 meses</h2><div class="bars" id="bars"></div></div>
+</div>
+<div class="box mt"><h2>Precisa da sua atenção</h2><ul class="q" id="q-dash"></ul></div>
+</section>
+
+<section class="view" id="nova" hidden>
+<div class="head"><div><h1>Nova factura</h1><p class="sub">Escolha o cliente e os artigos. O preço vem do artigo; sem cliente, a factura é para consumidor final.</p></div></div>
+<div class="grid">
+<div class="box f">
+<div class="row2">
+<label>Tipo de documento<select id="n-tipo"><option value="FT">Factura</option><option value="FR">Factura-recibo</option><option value="FA">Factura de adiantamento</option></select></label>
+<label>Série<select id="n-serie"></select></label>
+<label>Data<input type="date" id="n-data"></label>
+</div>
+<label>Cliente<select id="n-cli"></select></label>
+<label><input type="checkbox" id="n-rep"> Repasse de Despesas</label>
+<div class="cols2"><label>Data e hora da operação<input type="datetime-local" id="n-op-em"></label><label>Local da operação<input id="n-op-local" maxlength="200" autocomplete="off" placeholder="Vazio: morada do estabelecimento"></label></div>
+<p class="sub">Quando e onde os bens foram entregues ou o serviço prestado. Sem data e hora, fica a data do documento com a hora da emissão.</p>
+<label>Código de barras<input id="n-barras" autocomplete="off" placeholder="Leia o código ou escreva e carregue em Enter"></label>
+<p class="sub" id="n-barras-msg" aria-live="polite"></p>
+<table><thead><tr><th>Artigo</th><th>Qtd.</th><th>Preço unit. (Kz)</th><th>Desc. %</th><th>IVA</th><th class="r">Total s/ IVA</th><th></th></tr></thead><tbody id="lines"></tbody></table>
+<div><button class="btn" id="add">Adicionar linha</button></div>
+</div>
+<div class="box sum">
+<h2>Resumo</h2>
+<div><span>Subtotal</span><span id="sub">0 Kz</span></div>
+<div><span>IVA</span><span id="iva">0 Kz</span></div>
+<div class="tot"><span>Total</span><span id="tot">0 Kz</span></div>
+<div class="troco f" id="tr-venda" hidden><label>Entregue pelo cliente (Kz)<input class="tr-in" inputmode="decimal" autocomplete="off"></label><p class="tr-out" aria-live="polite"></p><p class="sub">Em numerário, sai na factura-recibo impressa. Não fica gravado.</p></div>
+<button class="btn" type="button" id="proforma">Ver pró-forma</button> <button class="btn" type="button" id="guia">Guia de transporte</button>
+<label class="sub">Formato de impressão<select id="emitir-formato"></select></label> <button class="btn pri" id="emitir">Emitir factura</button>
+<p class="sub">Ao emitir, o documento é numerado, assinado com a chave do contribuinte e fica gravado. Depois disso não pode ser editado nem apagado, só anulado com uma nota de crédito. O envio à AGT chega no passo 9. Arredondamentos: valor da linha truncado e IVA por excesso, ao cêntimo.</p>
+</div>
+</div>
+</section>
+
+<section class="view" id="documentos" hidden>
+<div class="head"><div><h1>Documentos</h1><p class="sub">Facturas, facturas-recibo e notas de crédito emitidas. Não se editam nem se apagam: anulam-se com nota de crédito.</p></div><a class="btn pri" href="#nova">Nova factura</a></div>
+<div class="chips" id="doc-filtro"><button class="chip on" data-t="">Todos</button><button class="chip" data-t="FT">Facturas</button><button class="chip" data-t="FR">Facturas-recibo</button><button class="chip" data-t="NC">Notas de crédito</button></div>
+<div class="box"><table><thead><tr><th>Número</th><th>Cliente</th><th>Data</th><th class="r">Total</th><th>Estado</th><th></th></tr></thead><tbody id="t-docs"></tbody></table><p class="sub vazio" id="doc-vazio" hidden>Ainda não há documentos emitidos.</p></div>
+</section>
+
+<section class="view" id="clientes" hidden>
+<div class="head"><div><h1>Clientes</h1><p class="sub">Dados de cada cliente. Os clientes não se apagam, desactivam-se.</p></div><button class="btn pri" id="cli-novo">Novo cliente</button></div>
+<div class="chips" id="cli-filtro"><button class="chip on" data-f="1">Activos</button><button class="chip" data-f="0">Todos</button></div>
+<div class="box"><table><thead><tr><th>Nome</th><th>NIF</th><th>Contacto</th><th>Cidade</th><th>Estado</th><th></th></tr></thead><tbody id="t-cli"></tbody></table><p class="sub vazio" id="cli-vazio" hidden>Ainda não há clientes. Clique em "Novo cliente".</p></div>
+</section>
+
+<section class="view" id="artigos" hidden>
+<div class="head"><div><h1>Artigos</h1><p class="sub">Produtos e serviços que pode facturar. Preços sem IVA.</p></div><button class="btn pri" id="art-novo">Novo artigo</button></div>
+<div class="chips" id="art-filtro"><button class="chip on" data-f="1">Activos</button><button class="chip" data-f="0">Todos</button></div>
+<div class="box"><table><thead><tr><th>Código</th><th>Descrição</th><th>Tipo</th><th class="r">Preço s/ IVA</th><th class="r" data-admin>Custo</th><th class="r">Stock</th><th>IVA</th><th>Estado</th><th></th></tr></thead><tbody id="t-art"></tbody></table><p class="sub" id="art-resumo"></p><p class="sub vazio" id="art-vazio" hidden>Ainda não há artigos. Clique em "Novo artigo".</p></div>
+</section>
+
+<section class="view" id="pagamentos" hidden>
+<div class="head"><div><h1>Pagamentos</h1><p class="sub">Registe o dinheiro recebido e emita o recibo que regulariza as facturas. Emita o recibo só depois de confirmar que o dinheiro entrou na conta.</p></div><button class="btn pri" id="pag-novo">Registar pagamento</button></div>
+<div class="box"><table><thead><tr><th>Recibo</th><th>Data</th><th>Cliente</th><th>Forma</th><th>Facturas</th><th class="r">Valor</th><th></th></tr></thead><tbody id="t-pag"></tbody></table><p class="sub vazio" id="pag-vazio" hidden>Ainda não há recibos emitidos.</p></div>
+</section>
+
+<section class="view" id="contratos" hidden>
+<div class="head"><div><h1>Contratos</h1><p class="sub">Serviços recorrentes. O DH s.fact prepara as facturas de cada período e você confirma e emite.</p></div><button class="btn pri" id="con-novo">Novo contrato</button></div>
+<div class="box" id="con-afact" hidden>
+<h2>Facturas a emitir <span class="b wn" id="con-n"></span></h2>
+<table><thead><tr><th></th><th>Cliente e contrato</th><th>Período</th><th>Série</th><th class="r">Total</th></tr></thead><tbody id="t-afact"></tbody></table>
+<div class="acts mt"><span class="sub" id="afact-sel"></span><button class="btn pri" id="afact-emitir">Emitir seleccionadas</button></div>
+</div>
+<div class="chips mt" id="con-filtro"><button class="chip on" data-f="1">Em vigor</button><button class="chip" data-f="0">Todos</button></div>
+<div class="box"><table><thead><tr><th>Cliente</th><th>Contrato</th><th>Periodicidade</th><th class="r">Por período</th><th>Próxima factura</th><th>Estado</th><th></th></tr></thead><tbody id="t-con"></tbody></table><p class="sub vazio" id="con-vazio" hidden>Ainda não há contratos. Clique em "Novo contrato".</p></div>
+</section>
+
+<section class="view" id="agt" hidden>
+<div class="head"><div><h1>Envios à AGT <span class="b wn" id="agt-demo">Demonstração</span></h1><p class="sub" id="agt-sub">Estado dos documentos e ficheiros fiscais.</p></div><button class="btn pri" id="agt-reenviar">Enviar agora</button></div>
+<div class="grid">
+<div class="box"><h2>Fila de envio</h2><ul class="q" id="q-agt"></ul></div>
+<div class="stack">
+<div class="box"><h2>Ligação à AGT</h2><p class="sub" id="agt-ligacao"></p><ul class="q" id="agt-problemas"></ul><p class="err mt" id="agt-err" hidden></p><p class="ok-msg mt" id="agt-ok" hidden></p></div>
+<div class="box"><h2>Ficheiro SAF-T (AO)</h2><p class="sub">Exporte o SAF-T de um mês ou do ano inteiro, para entregar ao contabilista ou à AGT. Só o administrador pode exportar.</p><p class="mt"><button class="btn" id="agt-saft">Exportar SAF-T</button></p>
+<p class="ok-msg mt" id="saft-ok" hidden></p><ul class="q" id="saft-avisos"></ul></div>
+</div>
+</div>
+</section>
+
+<section class="view" id="ajuda" hidden>
+<div class="head"><div><h1>Ajuda</h1><p class="sub">Como fazer as tarefas do dia a dia. Algumas opções só aparecem ao administrador.</p></div></div>
+<div class="box mt"><h2>Manual completo</h2><p>Como usar o programa, planos, termos de utilização e privacidade, num só PDF.</p><button class="btn pri" type="button" id="aj-manual">Abrir o manual (PDF)</button></div>
+<div class="box mt"><h2>Emitir uma factura</h2><ol><li>Abra <b>Nova factura</b>.</li><li>Escolha o tipo de documento, a série e o cliente.</li><li>Use <b>Código de barras</b> ou <b>Adicionar linha</b> para juntar os artigos.</li><li>Confira o resumo e carregue em <b>Emitir factura</b>.</li></ol></div>
+<div class="box mt"><h2>Devolver ou anular uma venda</h2><ol><li>Em <b>Documentos</b>, abra a factura.</li><li>Carregue em <b>Nota de crédito / devolução</b>.</li><li>Para anular tudo, mantenha as quantidades; para devolver parte, altere-as.</li><li>Documentos com recibos não podem ter nota de crédito.</li></ol></div>
+<div class="box mt"><h2>Registar uma compra</h2><ol><li>Abra <b>Compras</b>.</li><li>Pode ler o QR da factura do fornecedor ou importar o PDF ou a fotografia.</li><li>Confirme o fornecedor, o produto, a quantidade e o custo.</li><li>Carregue em <b>Registar compra</b>.</li></ol></div>
+<div class="box mt"><h2>Fechar a caixa</h2><ol><li>Abra <b>Caixa</b>.</li><li>Registe as entradas e saídas em falta.</li><li>Conte o dinheiro da gaveta, escreva o valor e carregue em <b>Fechar caixa</b>.</li></ol></div>
+<div class="box mt"><h2>Proteger os dados</h2><ol><li>Em <b>Definições</b>, carregue em <b>Fazer cópia de segurança…</b>.</li><li>Guarde o ficheiro fora deste computador e não perca a senha.</li><li>Faça uma cópia antes de instalar uma versão nova.</li></ol></div>
+</section>
+<section class="view" id="relatorios" hidden>
+<div class="head"><div><h1>Relatórios</h1><p class="sub">Resumos para o contabilista e para a declaração de IVA. As notas de crédito entram com sinal negativo.</p></div><button class="btn" id="rel-xlsx">Exportar Excel</button><button class="btn" id="rel-csv">Exportar CSV</button></div>
+<div class="box f" id="rel-periodo">
+<div class="cols2"><label>Ano<select id="rel-ano"></select></label><label>Mês<select id="rel-mes"></select></label></div>
+</div>
+<div class="chips mt" id="rel-tipo"><button class="chip on" data-r="iva">IVA</button><button class="chip" data-r="clientes">Vendas por cliente</button><button class="chip" data-r="artigos">Vendas por artigo</button><button class="chip" data-r="receber">Por receber</button><button class="chip" data-r="recebimentos">Recebimentos</button></div>
+<div class="box">
+<h2 id="rel-titulo"></h2><p class="sub" id="rel-nota"></p>
+<p class="err" id="rel-err" hidden></p>
+<table><thead id="rel-cab"></thead><tbody id="rel-corpo"></tbody></table>
+<p class="sub vazio" id="rel-vazio" hidden>Não há dados neste período.</p>
+</div>
+</section>
+
+<section class="view" id="caixa" hidden>
+<div class="head"><div><h1>Caixa</h1><p class="sub" id="cx-saldo"></p></div></div>
+<div class="box f"><h2>Novo movimento</h2>
+<form id="cx-form" novalidate><div class="cols3"><label>Tipo<select name="tipo"><option value="entrada">Entrada</option><option value="saida">Saída</option></select></label><label>Valor (Kz)<input name="valor" inputmode="decimal" autocomplete="off"></label><label>Motivo<input name="descricao" maxlength="200" autocomplete="off"></label></div>
+<div class="acts"><button class="btn pri">Registar</button></div></form></div>
+<div class="box"><table><thead><tr><th>Hora</th><th>Utilizador</th><th>Motivo</th><th class="r">Valor</th></tr></thead><tbody id="t-caixa"></tbody></table></div>
+<div class="box f"><h2>Fecho de caixa</h2>
+<form id="fc-form" novalidate><label>Dinheiro contado na gaveta (Kz)<input name="contado" inputmode="decimal" autocomplete="off"></label>
+<div class="acts"><button class="btn pri">Fechar caixa</button></div></form></div>
+<div class="box"><table><thead><tr><th>Data</th><th>Utilizador</th><th class="r">Esperado</th><th class="r">Contado</th><th class="r">Diferença</th></tr></thead><tbody id="t-fecho"></tbody></table></div>
+</section>
+<section class="view" id="lucro" hidden>
+<div class="head"><div><h1>Lucro</h1><p class="sub" id="lu-total"></p></div></div>
+<div class="box f"><form id="lu-form"><div class="cols3"><label>De<input type="date" name="inicio" required></label><label>Até<input type="date" name="fim" required></label><div class="acts"><button class="btn pri">Ver</button></div></div></form>
+<p class="sub">Só entram as vendas de artigos com preço de custo no momento da venda.</p></div>
+<div class="box"><table><thead><tr><th>Artigo</th><th class="r">Vendas</th><th class="r">Custo</th><th class="r">Lucro</th></tr></thead><tbody id="t-lucro"></tbody></table></div>
+</section>
+<section class="view" id="contas" hidden>
+<div class="head"><div><h1>Contas a pagar</h1><p class="sub" id="cp-total"></p></div></div>
+<div class="box f"><h2>Nova conta</h2>
+<form id="cp-form" novalidate><div class="cols2"><label>Fornecedor<select name="fornecedor"></select></label><label>Descrição<input name="descricao" maxlength="200" autocomplete="off"></label></div>
+<div class="cols2"><label>Valor (Kz)<input name="valor" inputmode="decimal" autocomplete="off"></label><label>Vence em<input type="date" name="vence"></label></div>
+<div class="acts"><button class="btn pri">Registar conta</button></div></form></div>
+<div class="box"><table><thead><tr><th>Vence</th><th>Fornecedor</th><th>Descrição</th><th class="r">Valor</th><th>Estado</th><th></th></tr></thead><tbody id="t-contas"></tbody></table></div>
+</section>
+<section class="view" id="compras" hidden>
+<div class="head"><div><h1>Compras</h1><p class="sub">Entrada de mercadoria: soma ao stock e actualiza o custo.</p></div></div>
+<div class="box f"><h2>Nova compra</h2>
+<form id="co-form" novalidate>
+<label>Ler o QR da factura do fornecedor (leitor 2D ou colar o endereço)<input id="co-qr" autocomplete="off"></label><label>Ou importar a factura (PDF ou fotografia)<input type="file" id="co-pdf" accept="application/pdf,.pdf,image/jpeg,image/png"></label><p class="sub" id="co-qr-msg" aria-live="polite"></p><div class="cols2"><label>Fornecedor<select name="fornecedor"></select></label><label>Produto<select name="artigo"></select></label></div>
+<div class="cols3"><label>Quantidade<input name="qtd" inputmode="decimal" autocomplete="off"></label><label>Custo unitário sem IVA (Kz)<input name="custo" inputmode="decimal" autocomplete="off"></label><label>N.º da factura (opcional)<input name="factura" maxlength="60" autocomplete="off"></label></div>
+<div class="acts"><button class="btn pri">Registar compra</button></div></form></div>
+<div class="box"><table><thead><tr><th>Data</th><th>Fornecedor</th><th>Produto</th><th>Factura</th><th class="r">Qtd.</th><th class="r">Custo unit.</th><th></th></tr></thead><tbody id="t-comp"></tbody></table></div>
+</section>
+<section class="view" id="fornecedores" hidden>
+<div class="head"><div><h1>Fornecedores</h1><p class="sub">A quem a empresa compra.</p></div></div>
+<div class="box f"><h2 id="fo-titulo">Novo fornecedor</h2>
+<form id="fo-form"><div class="cols2"><label>Nome<input name="nome" maxlength="200" required></label><label>NIF<input name="nif" maxlength="30" required autocomplete="off"></label></div>
+<div class="cols2"><label>Morada<input name="morada" maxlength="200"></label><label>Telefone<input name="telefone" maxlength="30"></label></div>
+<div class="acts"><button type="reset" class="btn">Limpar</button><button class="btn pri">Guardar</button></div></form></div>
+<div class="box"><table><thead><tr><th>Nome</th><th>NIF</th><th>Telefone</th><th>Estado</th><th></th></tr></thead><tbody id="t-forn"></tbody></table></div>
+</section>
+<section class="view" id="administracao" hidden>
+<div class="head"><div><h1>Administração</h1><p class="sub">Utilizadores e perfis. O balconista vende, regista clientes e recebe pagamentos.</p></div></div>
+<div class="box f"><h2>Novo utilizador</h2>
+<form id="u-form"><div class="cols3"><label>Nome<input name="nome" maxlength="80" required></label><label>Utilizador<input name="utilizador" maxlength="40" required autocomplete="off"></label><label>Senha (mínimo 8)<input name="senha" type="password" minlength="8" required autocomplete="new-password"></label></div>
+<label>Perfil<select name="papel"><option value="operador">Balconista</option><option value="admin">Administrador</option></select></label>
+<div class="acts"><button class="btn pri">Criar utilizador</button></div></form></div>
+<div class="box"><h2>Utilizadores</h2><table><thead><tr><th>Nome</th><th>Utilizador</th><th>Perfil</th><th>Estado</th><th></th></tr></thead><tbody id="t-uti"></tbody></table>
+<form id="u-senha" class="f" hidden><label><span id="u-quem"></span><input name="senha" type="password" minlength="8" required autocomplete="new-password"></label><div class="acts"><button class="btn pri">Guardar senha</button></div></form></div>
+<div class="box"><h2>Registo de actividade</h2><p class="sub">Últimas 200 operações sensíveis.</p><button type="button" class="btn" id="aud-ver">Ver registo</button><ul id="q-aud"></ul></div>
+</section>
+<section class="view" id="planos" hidden>
+<div class="head"><div><h1>Planos</h1><p class="sub">Plano anual ou de 6 meses. Escolha, pague por referência e envie o comprovativo sem sair do programa.</p></div><button type="button" class="btn" id="planos-recarregar">Recarregar</button></div>
+<p class="box" id="planos-estado" aria-live="polite" hidden></p>
+<form class="box f" id="f-codigo" novalidate><label>Código de activação deste computador<input name="codigo" autocomplete="off" maxlength="12"></label><div class="acts"><button class="btn pri">Activar</button> <button type="button" class="btn" id="substituir">Este substitui um computador antigo</button></div></form>
+<p class="box" id="planos-aviso" hidden></p>
+<iframe id="planos-site" title="Planos e pagamento" sandbox="allow-scripts allow-forms allow-same-origin" referrerpolicy="no-referrer" hidden></iframe>
+</section>
+<section class="view" id="definicoes" hidden>
+<div class="head"><div><h1>Definições</h1><p class="sub">Empresa, estabelecimentos, séries e segurança.</p></div></div>
+<div class="grid">
+<div class="stack">
+<form class="box f" id="f-online" novalidate data-admin><h2>Acesso online</h2><label>Endereço do projecto Supabase<input name="url" autocomplete="off"></label><label>Chave pública (anon ou publishable)<input name="publica" autocomplete="off"></label><label>Chave da empresa<input type="password" name="chave" autocomplete="off"></label><label><input type="checkbox" name="auto" checked> Enviar automaticamente (de 10 em 10 minutos)</label><div class="acts"><button class="btn pri">Guardar</button> <button type="button" class="btn" id="on-enviar">Enviar agora</button></div><p class="sub" id="on-msg" aria-live="polite"></p></form>
+<form class="box f" id="f-emp" novalidate>
+<h2>Empresa</h2>
+<label>Nome<input name="nome" maxlength="120" required></label>
+<div class="cols2"><label>NIF<input name="nif" maxlength="14" required></label><label>Telefone<input name="telefone" maxlength="30"></label></div>
+<label>Morada<input name="morada" maxlength="200" required></label>
+<label>Email<input name="email" maxlength="120"></label>
+<p class="err" hidden></p><p class="ok-msg" hidden></p>
+<div class="acts"><button class="btn pri" type="submit" id="emp-guardar">Guardar alterações</button></div>
+</form>
+<div class="box">
+<div class="head sm"><h2>Estabelecimentos</h2><button class="btn" id="est-novo">Novo estabelecimento</button></div>
+<table><thead><tr><th>Nome</th><th>Morada</th><th>Estado</th></tr></thead><tbody id="t-est"></tbody></table>
+</div>
+<div class="box">
+<div class="head sm"><h2>Séries</h2><div class="acts"><button class="btn" id="ser-agt">Pedir série à AGT</button></div></div>
+<p class="sub">As séries pedem-se à AGT, que atribui o código e a gama de números. Com a ligação configurada, use "Pedir série à AGT". "Registar à mão" serve só para séries que a AGT já atribuiu por outra via (o número do documento tem de ter pelo menos 8 caracteres, por exemplo "FT FT2026A/1"). A numeração é feita pelo DH s.fact ao emitir. Para anular documentos precisa de uma série do tipo NC.</p>
+<table><thead><tr><th>Estabelecimento</th><th>Tipo</th><th>Série</th><th>Ano</th></tr></thead><tbody id="t-ser"></tbody></table>
+<p class="sub vazio" id="ser-vazio" hidden>Ainda não há séries registadas.</p>
+<details id="ser-avancado"><summary class="sub">Avançado</summary><p class="sub">Só para uma série que a AGT já atribuiu por outra via. Um engano aqui estraga a numeração.</p><button class="btn" type="button" id="ser-nova">Registar à mão</button></details>
+</div>
+</div>
+<div class="stack">
+<div class="box f" id="b-logo"><h2>Logótipo da empresa</h2>
+<p class="sub">Aparece no topo das facturas e dos recibos. Imagem PNG ou JPEG, até 400 KB. Sem logótipo, usa-se o monograma DH. Só o administrador altera.</p>
+<div class="logo-prev" id="logo-prev"></div>
+<label>Escolher imagem<input type="file" id="logo-ficheiro" accept="image/png,image/jpeg"></label>
+<p class="err" id="logo-err" hidden></p>
+<div class="acts"><button class="btn" type="button" id="logo-remover">Usar o monograma DH</button></div>
+</div>
+<div class="box f"><h2>Chave de assinatura</h2>
+<p class="sub">Chave privada do contribuinte, emitida pela AGT no Portal do Contribuinte. Fica guardada cifrada neste computador e nunca é mostrada.</p>
+<label>Estado<input id="ch-estado" readonly></label>
+<div class="cols2"><label>Tamanho<input id="ch-bits" readonly></label><label>Importada em<input id="ch-data" readonly></label></div>
+<label>Impressão digital (SHA-256 da chave pública)<input id="ch-imp" readonly></label>
+<p class="err" id="ch-err" hidden></p><p class="ok-msg" id="ch-ok" hidden></p>
+<div class="acts"><button class="btn" type="button" id="ch-testar">Testar assinatura</button><button class="btn pri" type="button" id="ch-importar">Importar chave</button></div>
+</div>
+<form class="box f" id="f-cert" novalidate>
+<h2>Certificação do programa</h2>
+<p class="sub">Número atribuído pela AGT depois de validar o DH s.fact. Vem incluído no programa e não se escreve à mão. Enquanto estiver vazio, os documentos impressos avisam que não têm valor fiscal.</p>
+<label>Número de certificação AGT<input name="numero" readonly placeholder="Ainda sem certificação"></label>
+<p class="sub">Quem produz o programa. Estes dados vão no cabeçalho do ficheiro SAF-T.</p>
+<div class="cols2"><label>Nome do produtor<input name="produtor_nome" maxlength="80" autocomplete="off"></label><label>NIF do produtor<input name="produtor_nif" maxlength="14" autocomplete="off"></label></div>
+<p class="err" hidden></p><p class="ok-msg" hidden></p>
+<div class="acts"><button class="btn pri" type="submit" id="cert-guardar">Guardar</button></div>
+</form>
+<form class="box f" id="f-agt" novalidate>
+<h2>Ligação à AGT</h2>
+<p class="sub">Ligação ao serviço de facturação electrónica da AGT, com os endereços oficiais de homologação e de produção, as credenciais e a assinatura do software. O DH s.fact só envia depois de tudo preenchido. Só o administrador altera.</p>
+<div class="cols2"><label>Ambiente<select name="ambiente"><option value="homologacao">Homologação (testes)</option><option value="producao">Produção</option></select></label><label>Envio automático<select name="automatico"><option value="0">Não, só quando eu carregar em Enviar</option><option value="1">Sim, de poucos em poucos minutos</option></select></label></div>
+<label>Endereço base<input name="url" maxlength="300" autocomplete="off" placeholder="https://..."></label>
+<div class="cols2"><label>Utilizador da AGT<input name="utilizador" maxlength="100" autocomplete="off"></label><label>Senha da AGT<input name="senha" type="password" maxlength="200" autocomplete="new-password"></label></div>
+<p class="sub">O utilizador e a senha são pedidos à AGT pelo produtor do software (produtores.dfe.dcrr.agt@minfin.gov.ao). Ficam guardados na base de dados cifrada. Deixe a senha em branco para manter a que está guardada.</p>
+<p class="sub" id="agt-soft-info"></p>
+<p class="err" hidden></p><p class="ok-msg" hidden></p>
+<div class="acts"><button class="btn" type="button" id="agt-soft-abrir">Importar assinatura do software</button><button class="btn pri" type="submit" id="agt-guardar">Guardar</button></div>
+</form>
+<div class="box f"><h2>Segurança</h2>
+<label>Versão do programa<input id="ver" readonly></label>
+<label>Base de dados<input id="cifra" readonly></label>
+</div>
+<div class="box f" data-admin><h2>Cópia diária noutro disco</h2><p class="sub">Uma cópia por dia, com senha, numa pen ou disco externo. Guarde a senha: sem ela a cópia não abre.</p>
+<label>Pasta<input id="ce-pasta" readonly></label><label>Senha da cópia<input type="password" id="ce-senha" autocomplete="new-password"></label><p class="sub" id="ce-msg" aria-live="polite"></p>
+<div class="acts"><button type="button" class="btn" id="ce-escolher">Escolher pasta</button><button type="button" class="btn" id="ce-desligar">Desligar</button><button type="button" class="btn pri" id="ce-guardar">Guardar</button></div></div>
+<div class="box f"><h2>Cópia de segurança</h2>
+<p class="sub">A cópia leva tudo (documentos, recibos, clientes e a chave de assinatura) e fica protegida por uma senha que escolhe. Guarde-a fora deste computador, por exemplo num disco externo. Sem ela, perder o computador é perder os dados.</p>
+<label>Última cópia<input id="cp-ultima" readonly></label>
+<p class="cp-aviso" id="cp-aviso" hidden></p>
+<p class="err" id="cp-err" hidden></p><p class="ok-msg" id="cp-ok" hidden></p>
+<div class="acts" data-admin><button class="btn" type="button" id="cp-restaurar">Restaurar de uma cópia…</button><button class="btn pri" type="button" id="cp-criar">Fazer cópia de segurança…</button></div>
+</div>
+<div class="box f"><h2>Actualizações do programa</h2>
+<p class="sub">O DH s.fact só procura versões novas quando o administrador carrega no botão. Cada versão vem assinada e o programa recusa qualquer ficheiro cuja assinatura não confira. Faça uma cópia de segurança antes de instalar; ao arrancar com a versão nova, o programa guarda ainda uma cópia automática antes de actualizar a base de dados.</p>
+<label>Versão instalada<input id="ac-versao" readonly></label>
+<p class="err" id="ac-err" hidden></p><p class="ok-msg" id="ac-ok" hidden></p>
+<div class="acts" data-admin><button class="btn" type="button" id="ac-procurar">Procurar actualizações</button><button class="btn pri" type="button" id="ac-instalar" hidden>Instalar e reiniciar</button></div>
+</div>
+</div>
+</div>
+</section>
+
+</main></div></div>
+<div class="toast" id="toast" hidden></div>
+<div class="pre" id="pre" hidden>
+<div class="pre-bar"><button class="btn" id="pre-fechar">Fechar</button><span class="sub">Na janela de impressão escolha a impressora ou "Guardar como PDF".</span><select id="pre-formato" aria-label="Formato do papel"><option value="a4">A4</option><option value="a5">A5</option><option value="carta">Carta</option><option value="a5e">Talão em A5 (lado esquerdo)</option><option value="a5d">Talão em A5 (lado direito)</option><option value="80">Talão 80 mm</option><option value="58">Talão 58 mm</option></select><button class="btn pri" id="pre-imprimir">Imprimir / Guardar PDF</button></div>
+<article class="folha" id="folha"></article>
+</div>
+
+
+<dialog id="d-cli"><form id="f-cli" novalidate>
+<h2 id="d-cli-t">Novo cliente</h2>
+<input type="hidden" name="id">
+<label>Nome<input name="nome" maxlength="120" required autocomplete="off"></label>
+<div class="cols2"><label>NIF<input name="nif" maxlength="14" required autocomplete="off"></label><label>País (2 letras)<input name="pais" maxlength="2" value="AO" autocomplete="off"></label></div>
+<label>Morada<input name="morada" maxlength="200" autocomplete="off"></label>
+<div class="cols2"><label>Cidade<input name="cidade" maxlength="80" autocomplete="off"></label><label>Telefone<input name="telefone" maxlength="30" autocomplete="off"></label></div>
+<label>Email<input name="email" maxlength="120" autocomplete="off"></label>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Guardar</button></div>
+</form></dialog>
+
+<dialog id="d-art"><form id="f-art" novalidate>
+<h2 id="d-art-t">Novo artigo</h2>
+<input type="hidden" name="id">
+<div class="cols2"><label>Código<input name="codigo" maxlength="30" required autocomplete="off"></label><label>Tipo<select name="tipo"><option value="servico">Serviço</option><option value="produto">Produto</option></select></label></div>
+<label>Descrição<input name="descricao" maxlength="200" required autocomplete="off"></label>
+<div class="cols3"><label>Preço sem IVA (Kz)<input name="preco" inputmode="decimal" placeholder="0" required autocomplete="off"></label><label>IVA (%)<input name="taxa" inputmode="decimal" value="14" required autocomplete="off"></label><label>Unidade<input name="unidade" maxlength="10" value="un" autocomplete="off"></label></div>
+<label data-admin>Preço de custo (Kz, opcional)<input name="custo" inputmode="decimal" placeholder="0" autocomplete="off"></label>
+<div class="cols2" id="l-stock" hidden><label>Quantidade em stock<input name="stock" inputmode="decimal" placeholder="0" autocomplete="off"></label><label>Stock mínimo (0 = sem alerta)<input name="minimo" inputmode="decimal" placeholder="0" autocomplete="off"></label></div>
+<div class="cols2"><label>Tipo de taxa<select name="codigo_iva"><option value="NOR">NOR · Normal</option><option value="INT">INT · Intermédia</option><option value="RED">RED · Reduzida</option><option value="OUT">OUT · Outra</option><option value="ISE">ISE · Isento</option></select></label><label>Tipo de operação<select name="tipo_operacao"><option>SE</option><option>SS</option><option>STP</option><option>SR</option><option>SIF</option><option>SHS</option><option>ST</option><option selected>SG</option><option>TB</option><option>AS</option><option>QT</option><option>RD</option></select></label></div>
+<div class="cols2" id="l-isen" hidden><label>Código de isenção (3 caracteres)<input name="codigo_isencao" maxlength="3" autocomplete="off"></label><label>Motivo de isenção<input name="motivo" maxlength="200" autocomplete="off"></label></div>
+<p class="sub">Os códigos seguem a tabela da AGT: confirme-os nos anexos da especificação. Usuais: SG para serviços e TB para bens. O DH s.fact só verifica o formato.</p>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Guardar</button></div>
+</form></dialog>
+
+<dialog id="d-est"><form id="f-est" novalidate>
+<h2>Novo estabelecimento</h2>
+<label>Nome<input name="nome" maxlength="80" required autocomplete="off"></label>
+<label>Morada<input name="morada" maxlength="200" required autocomplete="off"></label>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Criar</button></div>
+</form></dialog>
+
+<dialog id="d-serie-agt"><form id="f-serie-agt" novalidate>
+<h2>Pedir série à AGT</h2>
+<p class="sub">A AGT cria a série e devolve o código; o DH s.fact regista-a. Não se pode apagar uma série pedida por engano, por isso confira os dados.</p>
+<label>Estabelecimento<select name="estabelecimento_id" id="sa-est"></select></label>
+<div class="cols2"><label>Tipo de documento<select name="tipo_documento"><option value="FT">FT · Factura</option><option value="FR">FR · Factura-recibo</option><option value="FA">FA · Factura de adiantamento</option><option value="NC">NC · Nota de crédito</option><option value="RG">RG · Recibo</option></select></label><label>Ano<input name="ano" inputmode="numeric" maxlength="4"></label></div>
+<label>Número do estabelecimento na AGT<input name="numero_estabelecimento" maxlength="50" autocomplete="off"></label>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Pedir à AGT</button></div>
+</form></dialog>
+
+<dialog id="d-ser"><form id="f-ser" novalidate>
+<h2>Registar série</h2>
+<label>Estabelecimento<select name="estabelecimento_id" id="s-est"></select></label>
+<div class="cols3"><label>Tipo (2 ou 3 letras)<input name="tipo_documento" maxlength="3" placeholder="FT" required autocomplete="off"></label><label>Série<input name="codigo" maxlength="20" required autocomplete="off"></label><label>Ano<input name="ano" inputmode="numeric" maxlength="4" required autocomplete="off"></label></div>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Registar</button></div>
+</form></dialog>
+
+<dialog id="d-chave"><form id="f-chave" novalidate>
+<h2>Importar chave de assinatura</h2>
+<p class="sub">Escolha o ficheiro da chave privada ou cole o texto copiado do Portal do Contribuinte (com ou sem a linha BEGIN PRIVATE KEY). Se já existir uma chave activa, será substituída e a anterior apagada deste computador.</p>
+<label>Ficheiro<input type="file" id="ch-ficheiro" accept=".pem,.key,.txt"></label>
+<label>Chave privada<textarea name="pem" rows="8" spellcheck="false" autocomplete="off"></textarea></label>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Importar</button></div>
+</form></dialog>
+
+<dialog id="d-guia"><form id="f-guia" novalidate>
+<h2>Guia de transporte</h2>
+<label>Local de carga<input name="carga" maxlength="200" autocomplete="off"></label>
+<label>Local de descarga<input name="descarga" maxlength="200" autocomplete="off"></label>
+<label>Matrícula da viatura<input name="matricula" maxlength="20" autocomplete="off"></label>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Ver guia</button></div>
+</form></dialog>
+
+<dialog id="d-emitir"><form id="f-emitir" novalidate>
+<h2>Emitir documento</h2>
+<p id="em-resumo" class="sub"></p>
+<label id="em-forma" hidden>Forma de pagamento<select name="forma"><option>Numerário</option><option>Transferência bancária</option><option>Multicaixa/TPA</option><option>Cheque</option><option>Outro</option></select></label>
+<p class="sub">Depois de emitido, o documento é assinado e não pode ser editado nem apagado.</p>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn pri" type="submit">Emitir</button></div>
+</form></dialog>
+
+<dialog id="d-doc"><div class="f">
+<h2 id="dd-titulo"></h2>
+<p class="sub" id="dd-sub"></p>
+<table><thead><tr><th>Artigo</th><th class="r">Qtd.</th><th class="r">Preço</th><th>IVA</th><th class="r">Total s/ IVA</th></tr></thead><tbody id="dd-linhas"></tbody></table>
+<div class="sum"><div><span>Subtotal</span><span id="dd-sub-t"></span></div><div><span>IVA</span><span id="dd-iva"></span></div><div class="tot"><span>Total</span><span id="dd-tot"></span></div></div>
+<p class="sub" id="dd-nota" hidden></p>
+<p class="sub" id="dd-pago" hidden></p>
+<div id="dd-conh" hidden><p class="sub" id="dd-conh-t"></p>
+<form class="f" id="f-conh" novalidate><div class="cols3"><label>Data<input type="date" name="data"></label><label>Recebido por<input name="recebido" autocomplete="off" maxlength="120"></label><label>Forma<select name="forma"><option>Assinatura no documento</option><option>Email</option><option>Carta com aviso de recepção</option><option>Outra</option></select></label></div><div class="acts"><button class="btn">Registar conhecimento do cliente</button></div></form></div>
+<div class="acts"><button type="button" class="btn" data-fechar>Fechar</button><button type="button" class="btn" id="dd-imprimir">Imprimir / PDF</button><button type="button" class="btn" id="dd-whats">WhatsApp</button><button type="button" class="btn" id="dd-copiar">Copiar para nova factura</button><button type="button" class="btn pri" id="dd-anular" hidden>Nota de crédito / devolução</button></div>
+</div></dialog>
+
+<dialog id="d-anular"><form id="f-anular" novalidate>
+<h2>Nota de crédito / devolução</h2>
+<p class="sub" id="an-doc"></p>
+<table><thead><tr><th>Artigo</th><th class="r">Por devolver</th><th class="r">Devolver agora</th></tr></thead><tbody id="an-linhas"></tbody></table>
+<label>Série da nota de crédito<select name="serie_id" id="an-serie"></select></label>
+<label>Motivo (máximo 60 caracteres)<input name="motivo" maxlength="60" required autocomplete="off"></label>
+<p class="sub">Para anular tudo, deixe as quantidades como estão. Para devolver só parte, altere-as (0 nas linhas que ficam). Não pode ser desfeita.</p>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Emitir nota de crédito</button></div>
+</form></dialog>
+
+<dialog id="d-pag"><form id="f-pag" novalidate>
+<h2>Registar pagamento e emitir recibo</h2>
+<div class="cols2"><label>Cliente<select name="cliente_id" id="p-cli"></select></label><label>Série do recibo (tipo RG)<select name="serie_id" id="p-serie"></select></label></div>
+<div class="cols3"><label>Data do pagamento<input type="date" name="data" id="p-data"></label><label>Forma<select name="forma"><option>Numerário</option><option>Transferência bancária</option><option>Multicaixa/TPA</option><option>Cheque</option><option>Outro</option></select></label><label>Referência (opcional)<input name="referencia" maxlength="60" autocomplete="off"></label></div>
+<table><thead><tr><th></th><th>Documento</th><th>Data</th><th class="r">Em aberto</th><th class="r">Receber (Kz)</th></tr></thead><tbody id="p-docs"></tbody></table>
+<p class="sub vazio" id="p-vazio" hidden>Este cliente não tem facturas em aberto.</p>
+<div class="cols2"><label>Retenção na fonte (Kz)<input name="retido" id="p-ret" inputmode="decimal" autocomplete="off"></label><label>IVA cativo (Kz)<input name="cativo" id="p-cat" inputmode="decimal" autocomplete="off"></label></div>
+<div class="sum"><div class="tot"><span>Total do recibo</span><span id="p-total">0 Kz</span></div></div>
+<div class="troco f" id="tr-pag"><label>Entregue pelo cliente (Kz)<input class="tr-in" inputmode="decimal" autocomplete="off"></label><p class="tr-out" aria-live="polite"></p><p class="sub">Só para calcular. Não sai na factura nem fica gravado.</p></div>
+<p class="sub">O recibo é numerado, assinado e gravado: não pode ser alterado nem apagado. Não há troco nem crédito: o valor recebido tem de ficar todo distribuído pelas facturas.</p>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Emitir recibo</button></div>
+</form></dialog>
+
+<dialog id="d-rec"><div class="f">
+<h2 id="dr-titulo"></h2>
+<p class="sub" id="dr-sub"></p>
+<table><thead><tr><th>Documento regularizado</th><th class="r">Valor</th></tr></thead><tbody id="dr-itens"></tbody></table>
+<div class="sum"><div class="tot"><span>Total</span><span id="dr-total"></span></div></div>
+<div data-admin><label>Motivo do estorno<input id="dr-motivo" maxlength="60" autocomplete="off"></label><button type="button" class="btn" id="dr-estornar">Estornar recibo</button><p id="dr-msg" aria-live="polite"></p></div>
+<div class="acts"><button type="button" class="btn" data-fechar>Fechar</button><button type="button" class="btn pri" id="dr-imprimir">Imprimir / PDF</button></div>
+</div></dialog>
+
+<dialog id="d-con"><form id="f-con" novalidate>
+<h2>Novo contrato</h2>
+<input type="hidden" name="id">
+<div class="cols2"><label>Cliente<select name="cliente_id" id="c-cli"></select></label><label>Estabelecimento<select name="estabelecimento_id" id="c-est"></select></label></div>
+<label>Descrição do contrato<input name="descricao" maxlength="120" required autocomplete="off"></label>
+<div class="cols3"><label>Periodicidade<select name="meses"><option value="1">Mensal</option><option value="2">Bimestral</option><option value="3">Trimestral</option><option value="6">Semestral</option><option value="12">Anual</option></select></label><label>Início (1.ª factura)<input type="date" name="data_inicio"></label><label>Fim (opcional)<input type="date" name="data_fim"></label></div>
+<label>Facturar a partir de (opcional; por omissão, o início)<input type="date" name="facturar_desde"></label>
+<table><thead><tr><th>Artigo</th><th>Quantidade</th><th></th></tr></thead><tbody id="c-linhas"></tbody></table>
+<div><button type="button" class="btn" id="c-add">Adicionar artigo</button></div>
+<label>Observações (opcional)<input name="observacoes" maxlength="200" autocomplete="off"></label>
+<p class="sub" id="c-aviso">O preço de cada factura vem do artigo. Para um preço acordado com este cliente, crie um artigo próprio. As alterações valem só para as facturas seguintes.</p>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Guardar contrato</button></div>
+</form></dialog>
+
+<dialog id="d-con-det"><div class="f">
+<h2 id="cd-titulo"></h2>
+<p class="sub" id="cd-sub"></p>
+<table><thead><tr><th>Artigo</th><th class="r">Qtd.</th><th class="r">Preço</th><th>IVA</th></tr></thead><tbody id="cd-linhas"></tbody></table>
+<p class="sub" id="cd-obs" hidden></p>
+<h2>Facturas emitidas</h2>
+<table><thead><tr><th>Período</th><th>Factura</th><th class="r">Total</th><th>Estado</th></tr></thead><tbody id="cd-facturas"></tbody></table>
+<p class="sub vazio" id="cd-vazio" hidden>Ainda não foram emitidas facturas deste contrato.</p>
+<div class="acts"><button type="button" class="btn" data-fechar>Fechar</button></div>
+</div></dialog>
+
+<dialog id="d-retomar"><form id="f-retomar" novalidate>
+<h2>Retomar contrato</h2>
+<p class="sub">Indique a partir de que data volta a facturar. Os períodos anteriores a essa data não serão facturados.</p>
+<label>Facturar a partir de<input type="date" name="data" id="rt-data"></label>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Retomar</button></div>
+</form></dialog>
+
+<dialog id="d-copia"><form id="f-copia" novalidate>
+<h2>Fazer cópia de segurança</h2>
+<p class="sub">Escolha uma senha para proteger a cópia. <b>Sem a senha ninguém consegue abrir a cópia, nem quem desenvolve o programa.</b> Anote-a num sítio seguro.</p>
+<label>Senha da cópia (mínimo 10 caracteres)<input type="password" name="senha" autocomplete="new-password" maxlength="200"></label>
+<label>Repetir a senha<input type="password" name="senha2" autocomplete="new-password" maxlength="200"></label>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Escolher onde guardar</button></div>
+</form></dialog>
+
+<dialog id="d-restauro"><form id="f-restauro" novalidate>
+<h2>Restaurar de uma cópia de segurança</h2>
+<p class="sub">Os dados deste computador (se existirem) serão substituídos pelos da cópia. Não se apagam: ficam postos de lado na pasta de dados do programa.</p>
+<label>Ficheiro da cópia<div class="linha"><input id="rs-ficheiro" readonly placeholder="Nenhum ficheiro escolhido"><button type="button" class="btn" id="rs-escolher">Escolher…</button></div></label>
+<label>Senha da cópia<input type="password" name="senha" autocomplete="off" maxlength="200"></label>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Continuar</button></div>
+</form></dialog>
+
+<dialog id="d-soft"><form id="f-soft" novalidate>
+<h2>Importar assinatura do software</h2>
+<p class="sub">Escolha o ficheiro criado por ferramentas/assinar-software.mjs (por exemplo software-assinado.json) ou cole o texto. A assinatura tem de ser da versão do programa que está instalada.</p>
+<label>Ficheiro<input type="file" id="soft-ficheiro" accept=".json,.txt"></label>
+<label>Conteúdo<textarea name="conteudo" rows="8" spellcheck="false" autocomplete="off"></textarea></label>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Importar</button></div>
+</form></dialog>
+
+<dialog id="d-saft"><form id="f-saft" novalidate>
+<h2>Exportar SAF-T (AO)</h2>
+<p class="sub">Escolha o período. O ficheiro leva todos os documentos e recibos emitidos nesse período. Antes de o entregar, valide-o no portal da AGT: o DH s.fact ainda não o validou contra o esquema oficial.</p>
+<div class="cols2"><label>Ano<select name="ano"></select></label><label>Mês<select name="mes"></select></label></div>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Escolher onde guardar</button></div>
+</form></dialog>
+
+<dialog id="d-conf"><form id="f-conf" novalidate>
+<h2>Confirmar</h2>
+<p class="sub" id="cf-p"></p>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit" id="cf-ok">Confirmar</button></div>
+</form></dialog>
+
+<dialog id="d-disp"><form method="dialog"><h2>Nome deste dispositivo</h2><label>Nome (por exemplo, Balcão 1)<input id="disp-nome" maxlength="40" autocomplete="off"></label><div class="acts"><button class="btn" value="cancelar">Cancelar</button><button class="btn pri" value="guardar">Guardar</button></div></form></dialog>
+<dialog id="d-apar"><form method="dialog"><h2>Aparelhos ligados a este PC</h2><div id="apar-lista"></div><div id="apar-qr"></div><p id="apar-nota" aria-live="polite"></p><div class="acts"><button class="btn" value="fechar">Fechar</button><button class="btn pri" type="button" id="apar-novo">Adicionar dispositivo</button></div></form></dialog>
+<dialog id="d-val"><form method="dialog"><h2>Validade dos produtos</h2><div data-admin><label>Artigo<select id="val-art"></select></label><label>Vence em<input type="date" id="val-data"></label><button class="btn pri" type="button" id="val-juntar">Juntar</button></div><div id="val-lista"></div><p id="val-nota" aria-live="polite"></p><div class="acts"><button class="btn">Fechar</button></div></form></dialog>
+<dialog id="d-arm"><form method="dialog"><h2>Armazéns</h2><div data-admin><label>Novo armazém<input id="arm-nome" maxlength="40" autocomplete="off"></label><button class="btn" type="button" id="arm-criar">Criar</button><h3>Transferir</h3><label>Produto<select id="arm-art"></select></label><label>De<select id="arm-de"></select></label><label>Para<select id="arm-para"></select></label><label>Quantidade<input id="arm-qtd" inputmode="decimal"></label><button class="btn pri" type="button" id="arm-transferir">Transferir</button></div><p id="arm-nota" aria-live="polite"></p><table><thead><tr><th>Produto</th><th>Local</th><th class="r">Quantidade</th></tr></thead><tbody id="arm-lista"></tbody></table><div class="acts"><button class="btn">Fechar</button></div></form></dialog>
+<script src="js/dominio.js"></script><script src="js/app.js"></script><script src="js/utilizadores.js"></script><script src="js/extenso.js"></script><script src="js/series-em-falta.js"></script><script src="js/talao.js"></script><script src="js/barras.js"></script><script src="js/proforma.js"></script><script src="js/produtor.js"></script><script src="js/dados.js"></script><script src="js/inicio.js"></script><script src="js/relatorios.js"></script><script src="js/excel.js"></script><script src="js/fornecedores.js"></script><script src="js/compras.js"></script><script src="js/importar.js"></script><script src="js/caixa.js"></script><script src="js/contas.js"></script><script src="js/lucro.js"></script><script src="js/guia.js"></script><script src="js/devolucao.js"></script><script src="js/agt.js"></script><script src="js/marca.js"></script><script src="js/online.js"></script><script src="js/sistema.js"></script><script src="js/aparelhos.js"></script><script src="js/validades.js"></script><script src="js/armazens.js"></script><script src="js/contingencia.js"></script><script src="js/estorno.js"></script><script src="js/modo.js"></script><script src="js/planos.js"></script></body></html>

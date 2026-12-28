@@ -1,0 +1,51 @@
+[package]
+name = "fiskora"
+version = "0.11.0"
+description = "Sistema de facturação DH s.fact"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+# Janelas do Windows para escolher onde guardar / qual cópia restaurar
+tauri-plugin-dialog = "2"
+# Actualizações assinadas do programa (a assinatura é verificada com a chave pública do produtor)
+tauri-plugin-updater = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# Base de dados SQLite cifrada (SQLCipher) com OpenSSL incluído na compilação
+rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl"] }
+# Senhas dos utilizadores (Argon2id) e geração de números aleatórios seguros
+argon2 = "0.5"
+# Assinaturas JWS RS256 (RSA + SHA-256) exigidas pela AGT
+rsa = "0.9"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = "0.13"
+sha2 = { version = "0.10", features = ["oid"] }
+base64 = "0.22"
+# Código QR dos documentos (sem as funcionalidades de imagem: só se precisam os módulos)
+qrcode = { version = "0.14", default-features = false }
+# Envio à AGT (pedidos HTTPS). O tauri-plugin-updater já usa esta biblioteca; aqui só se pede a versão "blocking".
+reqwest = { version = "0.12", features = ["blocking"] }
+
+# Cofre de chaves do sistema operativo, onde fica a chave de cifra da base de dados
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+# Testes: a geração de chaves RSA é lenta sem optimização
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+[profile.dev.package.rsa]
+opt-level = 3
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

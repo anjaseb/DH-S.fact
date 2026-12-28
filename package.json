@@ -1,0 +1,19 @@
+{
+  "name": "fiskora",
+  "version": "0.11.0",
+  "private": true,
+  "description": "Sistema de facturação DH s.fact",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "dependencies": {
+    "@tesseract.js-data/por": "1.0.0",
+    "tesseract.js": "5.1.1",
+    "tesseract.js-core": "5.1.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

@@ -1,0 +1,56 @@
+'use strict';
+// Emparelhamento: o administrador mostra o QR e vê os aparelhos registados.
+let relogioConvite=null;
+$('#aparelhos').addEventListener('click',abrirAparelhos);
+async function listarAparelhos(){
+  const lista=await inv('listar_aparelhos');
+  $('#apar-lista').replaceChildren(...(lista.length?lista.map(a=>{
+    const p=document.createElement('p'),b=document.createElement('button');
+    p.textContent=a.nome+(a.bloqueado?' (bloqueado) ':' ');
+    b.type='button';b.className='btn';b.textContent=a.bloqueado?'Desbloquear':'Bloquear';
+    b.onclick=async()=>{try{await inv('bloquear_aparelho',{id:a.id,bloqueado:!a.bloqueado});await listarAparelhos()}catch(x){aviso(msg(x))}};
+    p.append(b);return p;
+  }):[Object.assign(document.createElement('p'),{textContent:'Ainda não há aparelhos ligados.'})]));
+  return lista.length;
+}
+function limparConvite(){clearInterval(relogioConvite);relogioConvite=null;$('#apar-qr').replaceChildren();$('#apar-nota').textContent=''}
+async function abrirAparelhos(){
+  try{limparConvite();await listarAparelhos();$('#d-apar').showModal()}catch(x){aviso(msg(x))}
+}
+function desenharQr(q){
+  const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),n=q.largura+8;
+  s.setAttribute('viewBox','0 0 '+n+' '+n);s.setAttribute('width','260');s.setAttribute('role','img');s.setAttribute('aria-label','Código QR de emparelhamento');
+  let d='';
+  for(let i=0;i<q.modulos.length;i++)if(q.modulos[i]==='1')d+='M'+(i%q.largura+4)+' '+(Math.floor(i/q.largura)+4)+'h1v1h-1z';
+  const f=document.createElementNS(ns,'rect'),c=document.createElementNS(ns,'path');
+  f.setAttribute('width',n);f.setAttribute('height',n);f.setAttribute('fill','#fff');c.setAttribute('d',d);c.setAttribute('fill','#000');
+  s.append(f,c);return s;
+}
+$('#apar-novo').addEventListener('click',async()=>{
+  try{
+    limparConvite();
+    const antes=await listarAparelhos();
+    $('#apar-qr').replaceChildren(desenharQr(await inv('criar_convite')));
+    const fim=Date.now()+300000;
+    $('#apar-nota').textContent='Leia este código com o outro aparelho, na mesma rede. Válido por 5 minutos.';
+    relogioConvite=setInterval(async()=>{
+      try{
+        if(await listarAparelhos()>antes){limparConvite();$('#apar-nota').textContent='Aparelho ligado.'}
+        else if(Date.now()>fim){limparConvite();$('#apar-nota').textContent='O código expirou. Gere outro.'}
+      }catch(x){limparConvite()}
+    },2000);
+  }catch(x){$('#apar-nota').textContent=msg(x)}
+});
+$('#d-apar').addEventListener('close',async()=>{limparConvite();try{await inv('cancelar_convite')}catch(x){}});
+
+// Códigos lidos pelo telemóvel: entram no campo do código de barras, como os do leitor USB.
+let aReceber=false;
+setInterval(async()=>{
+  const campo=$('#n-barras');
+  // Só recebe com o ecrã de venda visível; até lá os códigos esperam no PC.
+  if(!TAURI||!S||aReceber||!campo.offsetParent)return;
+  aReceber=true;
+  try{for(const c of await inv('codigos_lidos')){campo.value=c;campo.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))}}
+  catch(x){}
+  aReceber=false;
+},700);

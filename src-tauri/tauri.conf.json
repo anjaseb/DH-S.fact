@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "DH s.fact",
+  "version": "0.11.0",
+  "identifier": "ao.fiskora.desktop",
+  "build": {
+    "frontendDist": "../src",
+    "beforeBuildCommand": "node ferramentas/copiar-ocr.mjs && node ferramentas/definir-dominio.mjs && node ferramentas/gerar-licencas.mjs",
+    "beforeDevCommand": "node ferramentas/copiar-ocr.mjs && node ferramentas/definir-dominio.mjs && node ferramentas/gerar-licencas.mjs"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "DH s.fact",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 1000,
+        "minHeight": 640
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' data:; style-src 'self'; frame-src https:; connect-src 'self' data: ipc: http://ipc.localhost https://*.supabase.co"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "licenseFile": "TERMOS.txt",
+    "resources": {
+      "LICENCAS-TERCEIROS.txt": "LICENCAS-TERCEIROS.txt"
+    },
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "SUBSTITUIR-PELA-CHAVE-PUBLICA-DE-ACTUALIZACAO",
+      "endpoints": [
+        "https://github.com/anjaseb/Fiskora/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}
