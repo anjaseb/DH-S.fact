@@ -23,7 +23,7 @@ se a estrutura está certa.
 
 | Área | Estado | Onde |
 |---|---|---|
-| Documentos FT, FR, FA e NC; numeração por série; imutáveis (gatilhos); anulação por NC total | Feito | `documentos.rs`, `db.rs` |
+| Documentos FT, FR, FA e NC; numeração por série; imutáveis (gatilhos); anulação por NC total; NC parcial | Feito | `documentos.rs`, `db.rs` |
 | Recibos RG, parciais ou totais, imutáveis | Feito (tipo RG por confirmar) | `recibos.rs` |
 | Assinatura JWS RS256 em cada documento; chave do contribuinte cifrada, nunca devolvida à interface | Feito (cabeçalho e `documentTotals` por confirmar) | `assinatura.rs`, `cmds.rs` |
 | Impressão A4 e PDF, QR, faixa "sem valor fiscal" sem número de certificação, código hash impresso | Feito (convenções por confirmar) | `impressao.rs`, `index.html` |
@@ -84,9 +84,9 @@ Estas dúvidas já estão no README, por ordem de impacto. Cada resposta deve se
 27. Campos exigidos nas linhas além dos que a documentação mostra (`settlementAmount`, `taxPointDate`, `unitPriceBase`); a isenção só com `taxExemptionCode`.
 28. `seriesYear` número ou texto, e `establishmentNumber`: o que é e como se obtém para cada estabelecimento?
 29. Série de contingência (emissão sem ligação): como pedir e quando usar? O DH s.fact só pede séries do regime normal e, no modo de contingência, usa essas mesmas séries, sem campo próprio no envio (`seriesContingencyIndicator` = "N"). Está correcto?
-30. Documento rejeitado: confirmar o fluxo de correcção (`documentStatus` C com `rejectedDocumentNo`), que o DH s.fact ainda não faz.
+30. Documento rejeitado: confirmar o fluxo de correcção (`documentStatus` C com `rejectedDocumentNo`), feito para facturas e por testar.
 31. Versão do esquema (`2.0` ou `1.2`) e o endereço de registo (`/sigt/fe/v1/` ou `/sigt/fe/ws/v1/`).
-32. Validar as séries já registadas à mão: a AGT só aceita séries que ela própria atribuiu? Como se sincronizam as séries existentes (`listarSeries`)?
+32. Validar as séries já registadas à mão: a AGT só aceita séries que ela própria atribuiu? Como se sincronizam as séries existentes? O DH s.fact consulta-as (`listarSeries`), mas não as regista. O que assina o `jwsSignature` deste pedido?
 
 ## 4. Antes de submeter (lista de verificação)
 
@@ -137,6 +137,7 @@ Testes internos, escritos a partir do que o DH s.fact faz. A AGT pode pedir outr
 | 26 | Guardar o ambiente de produção | Pede confirmação |
 | 27 | Pedir uma série FT, NC e RG à AGT | A AGT devolve o código; a série aparece em Definições e já se emite com ela |
 | 28 | Emitir um documento com mais de 24 horas sem envio | O painel avisa; envia-se e fica Validado (a AGT pode marcar penalização) |
+| 29 | Definições > Séries > "Ver séries na AGT" | A lista mostra as séries atribuídas pela AGT |
 
 ## 6. Evidências a guardar
 

@@ -11,7 +11,7 @@ Sistema de facturação para lojas e empresas em Angola (aplicação desktop, Ta
    - Fornecedores **feito, por testar** (só o administrador; acrescenta a tabela `fornecedor`, migração 9). Compras **feito, por testar** (só o administrador; migração 13; um produto por registo; pode anular-se, migração 19).
    - Stock e stock mínimo **feito, por testar** (migração 11): aviso nos Artigos e no Painel; valor do stock e lista a repor nos Artigos. 
    - Baixa automática **feita, por testar** (migração 12): factura e factura-recibo descontam, a nota de crédito repõe. A factura de adiantamento não mexe no stock. O stock pode ficar negativo para não impedir vendas.
-   - Preço de custo no artigo **feito, por testar** (só o administrador; migração 10). Ainda não é copiado para as vendas, por isso não há relatório de lucro.
+   - Preço de custo no artigo **feito, por testar** (só o administrador; migração 10). O relatório de lucro bruto está no passo 7.
 5. Caixa diário e fecho por balconista, entradas e saídas, contas a pagar, pró-forma, guia de transporte e envio por WhatsApp.
    - WhatsApp **feito, por testar**: botão no detalhe do documento; envia um resumo em texto (o PDF anexa-se à mão).
    - Entradas e saídas de caixa **feito, por testar** (migração 14). O saldo inclui as vendas em numerário (migração 15, forma de pagamento na factura-recibo).
@@ -108,12 +108,12 @@ Atenção: a chave está ligada ao utilizador do Windows. Se o Windows for reins
 ## Documentos (passo 4)
 
 - `documentNo` = tipo, espaço, série, barra, número (por exemplo `FT FT2026A/1`). A numeração é sequencial por série e feita numa só transacção com a gravação e a assinatura: se algo falhar, nada fica gravado e não se perde número.
-- Um documento emitido não se altera nem se apaga (gatilhos na base de dados). Anula-se com uma nota de crédito que repete todas as linhas; só uma por documento. Notas de crédito parciais ficam para depois.
+- Um documento emitido não se altera nem se apaga (gatilhos na base de dados). Anula-se com uma nota de crédito que repete todas as linhas; só uma por documento. Há também nota de crédito parcial, por quantidade em cada linha.
 - O documento guarda uma cópia dos dados do cliente, da empresa e dos artigos no momento da emissão.
 - Sem cliente, a factura é para consumidor final (NIF 999999999, país AO).
 - Valor da linha truncado ao cêntimo; IVA da linha por excesso; total do imposto = soma dos impostos das linhas.
 - Data do documento: não pode ser futura nem anterior à do último documento da mesma série.
-- O preço vem do artigo e não se altera na factura. Descontos ainda não existem (settlementAmount = 0).
+- O preço vem do artigo e não se altera na factura. Há desconto por linha; o valor descontado vai em `settlementAmount` (a confirmar na homologação).
 - Sem chave de assinatura importada não se emite nada.
 
 A confirmar na homologação ou nos anexos da AGT:
@@ -121,7 +121,7 @@ A confirmar na homologação ou nos anexos da AGT:
 1. `companyName` na assinatura do documento: usei o nome do **cliente**, como no exemplo da AGT, embora o texto diga "contribuinte".
 2. Códigos de isenção (3 caracteres), tipos de taxa (NOR, INT, RED, ISE, OUT) e tipos de operação (SG para serviços, TB para bens): só se verifica o formato; as tabelas oficiais estão nos anexos.
 3. Arredondamento: o IVA calcula-se sobre o valor da linha já truncado.
-4. Séries: o número de documento tem de ter pelo menos 8 caracteres; as séries reais pedem-se à AGT e registam-se à mão em Definições (o pedido de séries pela API não está feito).
+4. Séries: o número de documento tem de ter pelo menos 8 caracteres; as séries reais pedem-se à AGT em Definições > Séries ("Pedir série à AGT"), ou registam-se à mão se já tiverem sido atribuídas.
 
 ## Impressão e PDF (passo 8)
 
@@ -256,9 +256,11 @@ Baseado na **documentação oficial da AGT** (Portal do Parceiro / Quiosque AGT,
 **Configuração** (Definições > Ligação à AGT, só o administrador): ambiente (com o endereço oficial já preenchido), envio automático (de 2 em 2 minutos, ao entrar e logo depois de emitir), utilizador e senha da AGT (na base cifrada) e a **assinatura do software** (o ficheiro de `ferramentas/assinar-software.mjs`, com `productId`, `productVersion` e `softwareValidationNumber`). Guardar o ambiente de produção pede confirmação. Sem tudo isto preenchido o ecrã diz o que falta e nada é enviado.
 
 **O que NÃO está feito:**
-- série de contingência e a consulta de séries (`listarSeries`), de documentos e a validação prévia (`validarDocumento`);
-- o documento de correcção de um rejeitado (`documentStatus` C com `rejectedDocumentNo`): hoje um rejeitado corrige-se com uma nota de crédito e um documento novo, ou tenta-se de novo;
+- série de contingência, a consulta de documentos (`consultarFactura`) e a confirmação ou rejeição (`validarDocumento`);
+- a correcção (`documentStatus` C) de recibos e notas de crédito rejeitados; nas facturas há o botão "Corrigir" (por testar na homologação);
 - mais de um documento por pedido.
+
+**Ver séries na AGT** (`listarSeries`): feito, por testar. Só consulta, não regista. A confirmar: o `jwsSignature` assina só o NIF.
 
 **A CONFIRMAR na homologação** (a documentação oficial não o mostra de forma completa). Está em `agt.rs`, marcado `A CONFIRMAR`:
 1. `referenceInfo` (`reference` e `reason`) em cada linha da nota de crédito.
