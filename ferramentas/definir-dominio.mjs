@@ -9,7 +9,7 @@ const DADOS = {
   banco: { titular: '', banco: '', iban: '' },
   precoAnualKz: 0,      // em kwanzas, sem separadores
   preco6MesesKz: 0,
-  chaveLicenca: '',     // chave PÚBLICA das licenças (criada em site-produtor/chaves.html)
+  chaveLicenca: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA9poTF8gwIubVKet61vdMeQ3gvHdvGUhP7dfZP5RVq7DH+WK+SbqbLwk4PEO2Tz04AoNNHF4W4GHcmFOfL8u8VG1Tcm0q1G/1x8+ouqjt9fb/Sk7/O6TMjXgAzzL2imgqVDpSTgaFyvKKBfXIGb4QeKwu+u7tvTRXRPKs+GRWXkZub3+pg24nCRPni6DlpHj1JfCHg2/LnX/Cp2NH13xVPBy6EEml3UcY9mcgBc0nLsC3MIUDcFGjjS3w0UblEr8UOgwcardpJuVvUOHE6eBM8unyFOpLkFT1mm5HhxBSukiFFujZjwwjmPxndFgxiZp7TJi8tfQ52pmSTSPVam1uIwIDAQAB',     // chave PÚBLICA das licenças (criada em site-produtor/chaves.html)
   limiteUtilizadoresGratis: 0, // activos no plano grátis, contando o administrador (0 = sem limite)
 };
 
