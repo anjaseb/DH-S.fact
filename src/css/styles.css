@@ -188,3 +188,38 @@ body[data-exp] #barra-modo{border:2px solid #f07d00;font-weight:700}
 @media print{#barra-modo{display:none}body[data-exp]::after{content:"EXPERIÊNCIA — SEM VALOR FISCAL";position:fixed;top:45%;left:0;width:100%;text-align:center;font:700 26px sans-serif;color:#000;opacity:.25;transform:rotate(-25deg)}}
 #planos-site{width:100%;height:calc(100vh - 210px);min-height:420px;border:1px solid var(--line);border-radius:8px;background:#fff}
 .f input[type=checkbox]{width:auto;margin-right:8px}
+
+/* === tema-preto-branco === */
+:root{--ink:#111;--mut:#555;--line:#ddd;--bg:#f4f4f4;--pan:#fff;--nav:#111;--navi:#333;--gold:#111;--acc:#111;--pri:#111;--br:#111;--ok:#111;--okbg:#eee;--wn:#111;--wnbg:#eee;--bd:#111;--bdbg:#eee;--sombra:0 2px 10px rgba(0,0,0,.10)}
+[data-theme=dark]{--ink:#fff;--mut:#bbb;--line:#333;--bg:#0c0c0c;--pan:#181818;--nav:#fff;--navi:#ddd;--gold:#fff;--acc:#fff;--pri:#fff;--br:#fff;--ok:#fff;--okbg:#2a2a2a;--wn:#fff;--wnbg:#2a2a2a;--bd:#fff;--bdbg:#2a2a2a;--sombra:0 2px 10px rgba(255,255,255,.08)}
+.brand .marca-img,.brand .mark{display:none}
+.brand{color:var(--ink)}
+.nav{background:var(--pan);color:var(--ink);box-shadow:var(--sombra);position:relative;z-index:2}
+nav small,.who span:last-child{color:var(--mut)}
+nav a,.who b,.who .lnk{color:var(--ink)}
+nav a:hover{background:var(--bg)}
+nav a.on{background:var(--pri);color:var(--pan);box-shadow:var(--sombra)}
+.who{border-top-color:var(--line)}
+.cta,nav i,.av{background:var(--pri);color:var(--pan)}
+nav a.on i{background:var(--pan);color:var(--ink)}
+.btn.pri,.chip.on{background:var(--pri);border-color:var(--pri);color:var(--pan)}
+.btn,.box,.kpis,.gbox,.chip{box-shadow:var(--sombra)}
+.sync,.b,.err,.ok-msg,.cp-aviso{border:1px solid var(--line)}
+.wn,.bd,.err,.sync.off{border-color:var(--ink)}
+.bars span,.bars div:last-child span{background:var(--pri)}
+input[type=checkbox],input[type=radio],progress{accent-color:var(--pri)}
+.pre{background:#555}
+.folha .aviso{border-color:#111;color:#111}
+/* barra de cima */
+.top{flex-wrap:wrap;flex-shrink:0;gap:8px;padding:10px 20px;box-shadow:var(--sombra);position:relative;z-index:1}
+.top .search{flex:1 1 220px;max-width:none}
+.top select,.top .btn,.top .sync{flex:0 0 auto;white-space:nowrap;font-size:13px}
+.top .btn,.top .sync{padding:0 12px}
+#dispositivo{display:inline-block;line-height:34px;max-width:230px;overflow:hidden;text-overflow:ellipsis}
+nav a.on,nav a.on:hover{background:var(--pri);color:var(--pan)!important}
+@media(min-width:901px){.app{grid-template-columns:200px 1fr}}
+.top{gap:6px;padding:10px 14px}
+.top .search{flex:1 1 110px;min-width:110px}
+.top select,.top .btn,.top .sync{font-size:12px}
+.top .btn,.top .sync{padding:0 8px}
+#dispositivo{max-width:150px}
