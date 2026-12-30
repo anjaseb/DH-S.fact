@@ -6,7 +6,7 @@ const DADOS = {
   chavePublica: 'sb_publishable_KMkPT0a9FG0uKkwytD4Rcg_nHf0QGRx',
   produtorNome: 'DOMINGOS HUMBA – COMÉRCIO E PRESTAÇÃO DE SERVIÇOS, SU, LDA.',
   produtorNif: '5003085775',
-  banco: { titular: '', banco: '', iban: '' },
+  banco: { titular: 'DH', banco: 'Banco Millennium Atlântico', iban: 'AO06.0055.0000.17.88.05.87.10.19.5' },
   precoAnualKz: 0,      // em kwanzas, sem separadores
   preco6MesesKz: 0,
   chaveLicenca: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA9poTF8gwIubVKet61vdMeQ3gvHdvGUhP7dfZP5RVq7DH+WK+SbqbLwk4PEO2Tz04AoNNHF4W4GHcmFOfL8u8VG1Tcm0q1G/1x8+ouqjt9fb/Sk7/O6TMjXgAzzL2imgqVDpSTgaFyvKKBfXIGb4QeKwu+u7tvTRXRPKs+GRWXkZub3+pg24nCRPni6DlpHj1JfCHg2/LnX/Cp2NH13xVPBy6EEml3UcY9mcgBc0nLsC3MIUDcFGjjS3w0UblEr8UOgwcardpJuVvUOHE6eBM8unyFOpLkFT1mm5HhxBSukiFFujZjwwjmPxndFgxiZp7TJi8tfQ52pmSTSPVam1uIwIDAQAB',     // chave PÚBLICA das licenças (criada em site-produtor/chaves.html)
