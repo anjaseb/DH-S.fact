@@ -214,6 +214,17 @@ $('#f-agt').addEventListener('change',async ev=>{
   f.elements.url.value=enderecoDoAmbiente(f.elements.ambiente.value,f.elements.url.value,e);
 });
 
+// ---------------------------------------------------------------- Definições: ver séries na AGT
+$('#ser-ver').addEventListener('click',async()=>{
+  const b=$('#ser-ver');b.disabled=true;
+  try{
+    const l=await inv('listar_series_agt');
+    $('#t-ser-agt').innerHTML=l.length?l.map(s=>`<tr>${[s.codigo,s.tipo,s.ano,s.estado,s.criada_em,s.metodo].map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join(''):'<tr><td colspan="6">A AGT não devolveu séries.</td></tr>';
+    abrir('#d-series-ver');
+  }catch(e){aviso(String(e&&e.message||e))}
+  finally{b.disabled=false}
+});
+
 // ---------------------------------------------------------------- Definições: pedir série à AGT
 $('#ser-agt').addEventListener('click',()=>{
   const f=abrir('#d-serie-agt');

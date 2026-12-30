@@ -37,6 +37,7 @@ pub const BASE_PRODUCAO: &str = "https://sifp.minfin.gov.ao/sigt/fe/v1";
 const SERVICO_REGISTAR: &str = "registarFactura";
 const SERVICO_ESTADO: &str = "obterEstado";
 const SERVICO_SERIE: &str = "solicitarSerie";
+const SERVICO_LISTAR: &str = "listarSeries";
 /// Pedidos por lote (cada ronda de "Enviar" faz vários lotes, ver cmds.rs).
 pub const LOTE: i64 = 20;
 /// Tipos de documento que o DH s.fact emite (e para os quais se pedem séries).
@@ -580,6 +581,69 @@ pub fn montar_pedido_serie(ctx: &Contexto, agora: &str, ano: i64, tipo: &str, es
         "seriesContingencyIndicator": "N",
         "jwsSignature": jws
     }))
+}
+
+/// `listarSeries`, sem filtros.
+/// A CONFIRMAR na homologação: o `jwsSignature` assina só o taxRegistrationNumber.
+pub fn montar_lista_series(ctx: &Contexto, uuid: &str, agora: &str) -> Result<Value, String> {
+    let jws = assinatura::assinar_jws(&json!({ "taxRegistrationNumber": ctx.nif }), ctx.chave)?;
+    Ok(json!({
+        "schemaVersion": ESQUEMA,
+        "submissionUUID": uuid,
+        "taxRegistrationNumber": ctx.nif,
+        "submissionTimeStamp": agora,
+        "softwareInfo": ctx.software,
+        "jwsSignature": jws
+    }))
+}
+
+#[derive(Serialize, Debug)]
+pub struct SerieAgt {
+    pub codigo: String,
+    pub tipo: String,
+    pub ano: String,
+    pub estado: String,
+    pub criada_em: String,
+    pub metodo: String,
+}
+
+/// Lê o `seriesInfo` da resposta. Campos que não venham ficam vazios.
+pub fn interpretar_lista_series(r: &RespostaHttp) -> Result<Vec<SerieAgt>, String> {
+    let corpo: Option<Value> = serde_json::from_str(&r.corpo).ok();
+    if !(200..=299).contains(&r.estado) {
+        return Err(format!("A AGT respondeu {}. {}", r.estado, resumo_corpo(&corpo, &r.corpo)));
+    }
+    let v = corpo.ok_or_else(|| "Resposta inesperada da AGT (não é JSON).".to_string())?;
+    let erros = erros_de(&v);
+    if !erros.is_empty() {
+        return Err(cortar(&erros.join("; ")));
+    }
+    let lista = v
+        .get("seriesInfo")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Resposta da AGT sem a lista de séries.".to_string())?;
+    Ok(lista
+        .iter()
+        .map(|s| {
+            let c = |k: &str| texto_ou_numero(s.get(k)).unwrap_or_default();
+            SerieAgt {
+                codigo: c("seriesCode"),
+                tipo: c("documentType"),
+                ano: c("seriesYear"),
+                estado: c("seriesStatus"),
+                criada_em: c("seriesCreationDate"),
+                metodo: c("invoicingMethod"),
+            }
+        })
+        .collect())
+}
+
+/// Devolve o endereço do serviço e o corpo do pedido.
+pub fn preparar_lista_series(conn: &Connection, versao_programa: &str) -> Result<(String, String), String> {
+    let (base, nif, software, agora, chave) = contexto_dados(conn, versao_programa)?;
+    let ctx = Contexto { nif: &nif, software: &software, chave: &chave };
+    let pedido = montar_lista_series(&ctx, &uuid_v4(), &agora)?;
+    Ok((format!("{}/{}", base, SERVICO_LISTAR), pedido.to_string()))
 }
 
 /// Identificador aleatório (UUID versão 4) de cada pedido.
@@ -1236,6 +1300,15 @@ mod testes {
     use crate::recibos::{emitir as emitir_recibo, ItemIn};
     use rsa::RsaPublicKey;
     use std::cell::RefCell;
+
+    #[test]
+    fn lista_de_series_e_lida_e_os_erros_passam() {
+        let ok = RespostaHttp { estado: 200, corpo: r#"{"seriesResultCount":1,"seriesInfo":[{"seriesCode":"FT2627A","seriesYear":2027}]}"#.to_string() };
+        let l = interpretar_lista_series(&ok).unwrap();
+        assert_eq!((l[0].codigo.as_str(), l[0].ano.as_str(), l[0].tipo.as_str()), ("FT2627A", "2027", ""));
+        let mau = RespostaHttp { estado: 401, corpo: String::new() };
+        assert!(interpretar_lista_series(&mau).is_err());
+    }
 
     const VERSAO: &str = "9.9.9";
     const URL: &str = "https://exemplo.invalid/fe/v1";

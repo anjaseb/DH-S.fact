@@ -203,6 +203,7 @@ fn main() {
             cmds::enviar_pendentes,
             cmds::actualizar_estados,
             cmds::solicitar_serie_agt,
+            cmds::listar_series_agt,
             cmds::obter_logo,
             cmds::guardar_logo,
             actualizacao::procurar_actualizacao,

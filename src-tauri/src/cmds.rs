@@ -2071,6 +2071,21 @@ pub fn solicitar_serie_agt(
     agt::concluir_serie(conn, &pedido, resultado)
 }
 
+/// Consulta as séries que a AGT tem para esta empresa. Só o administrador; não grava nada.
+#[tauri::command(async)]
+pub fn listar_series_agt(estado: State<'_, Guarda>) -> Result<Vec<agt::SerieAgt>, String> {
+    crate::modo::so_no_real()?;
+    let _livre = agt::EmCurso::tentar()?;
+    let (url, corpo, http) = {
+        let g = bloquear(&estado)?;
+        let conn = exigir(&g, true)?;
+        let r = agt::preparar_lista_series(conn, env!("CARGO_PKG_VERSION"))?;
+        let (utilizador, senha) = agt::credenciais(conn)?;
+        (r.0, r.1, agt::Http::novo(utilizador, senha))
+    };
+    agt::interpretar_lista_series(&agt::Transporte::post(&http, &url, &corpo)?)
+}
+
 /// O logótipo da empresa (endereço `data:`), se houver. Qualquer utilizador o pode ler.
 #[tauri::command]
 pub fn obter_logo(estado: State<'_, Guarda>) -> Result<Option<String>, String> {
