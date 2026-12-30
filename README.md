@@ -264,7 +264,7 @@ Baseado na **documentação oficial da AGT** (Portal do Parceiro / Quiosque AGT,
 
 **A CONFIRMAR na homologação** (a documentação oficial não o mostra de forma completa). Está em `agt.rs`, marcado `A CONFIRMAR`:
 1. `referenceInfo` (`reference` e `reason`) em cada linha da nota de crédito.
-2. A estrutura de `paymentReceipt.sourceDocuments` dos recibos (`lineNumber`, `sourceDocumentID` com `OriginatingON` e `documentDate`, `creditAmount`).
+2. A estrutura de `paymentReceipt.sourceDocuments` dos recibos (`lineNo`, `sourceDocumentID` com `OriginatingON` e `documentDate`, `creditAmount`).
 3. `seriesYear` como número (a tabela diz inteiro, os exemplos usam texto) e `establishmentNumber` como texto.
 4. As linhas levam só os campos que a documentação mostra (`lineNumber`, `operationType`, `productCode`, `productDescription`, `quantity`, `unitOfMeasure`, `unitPrice`, `unitPriceBase`, `debitAmount` ou `creditAmount`, `taxes`); a isenção vai só com `taxExemptionCode`.
 5. Se `settlementAmount`, `taxPointDate` ou outros campos opcionais forem exigidos.

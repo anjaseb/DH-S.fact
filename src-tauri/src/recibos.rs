@@ -446,7 +446,7 @@ mod testes {
         assert!(estornar(&c, None, r, "Outra vez").is_err());
         assert_eq!(obter_doc(&c, f).unwrap().resumo.em_aberto_cent, TOTAL);
         assert!(obter(&c, r).unwrap().resumo.forma_pagamento.ends_with("(ESTORNADO)"));
-        assert!(crate::agt::json_recibo(&c, r).unwrap().to_string().contains(r#""documentStatus":"A""#));
+        assert!(crate::agt::json_recibo(&c, r).unwrap().to_string().contains(r#""documentStatus":"N""#));
         anular(&c, None, f, 2, "Engano").unwrap();
     }
 

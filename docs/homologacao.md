@@ -80,8 +80,8 @@ Estas dúvidas já estão no README, por ordem de impacto. Cada resposta deve se
 **Ainda por confirmar com a AGT (envio e séries)**
 24. Credenciais: o produtor pede-as por email a produtores.dfe.dcrr.agt@minfin.gov.ao. Foram pedidas? Servem para homologação e produção?
 25. `referenceInfo` das notas de crédito: é por linha, com `reference` e `reason`?
-26. Recibos (RG): estrutura exacta de `paymentReceipt.sourceDocuments` (`lineNumber`, `sourceDocumentID`, `OriginatingON`, `documentDate`, `creditAmount`) e se o tipo certo para um recibo é RG, RC ou AR.
-27. Campos exigidos nas linhas além dos que a documentação mostra (`settlementAmount`, `taxPointDate`, `unitPriceBase`); a isenção só com `taxExemptionCode`.
+26. Recibos (RG): estrutura exacta de `paymentReceipt.sourceDocuments` (`lineNo`, `sourceDocumentID`, `OriginatingON`, `documentDate`, `creditAmount`) e se o tipo certo para um recibo é RG, RC ou AR.
+27. Campos exigidos nas linhas além dos que a documentação mostra (`taxPointDate`, `unitPriceBase`); a isenção só com `taxExemptionCode`.
 28. `seriesYear` número ou texto, e `establishmentNumber`: o que é e como se obtém para cada estabelecimento?
 29. Série de contingência (emissão sem ligação): como pedir e quando usar? O DH s.fact só pede séries do regime normal e, no modo de contingência, usa essas mesmas séries, sem campo próprio no envio (`seriesContingencyIndicator` = "N"). Está correcto?
 30. Documento rejeitado: confirmar o fluxo de correcção (`documentStatus` C com `rejectedDocumentNo`), feito para facturas e por testar.
@@ -155,3 +155,10 @@ Testes internos, escritos a partir do que o DH s.fact faz. A AGT pode pedir outr
 | Pergunta | Data da pergunta | Resposta | O que se alterou no programa |
 |---|---|---|---|
 | | | | |
+
+## 8. Dúvidas novas (revisão da documentação, 30/12/2026)
+
+33. `solicitarSerie`: o `jwsSignature` assina 5 campos (bloco de exemplo) ou 4 (tabela, o que o programa usa)?
+34. `softwareInfoDetail.signatureVersion` aparece como obrigatório na tabela de "Registar Factura", mas em nenhum exemplo. É para enviar? Entra na assinatura?
+35. `documentStatus` só admite N e C: como se envia um recibo estornado antes do envio? O programa envia N e avisa no ecrã.
+36. `listarSeries`: `establishmentNumber` é mesmo obrigatório? O programa não o envia.

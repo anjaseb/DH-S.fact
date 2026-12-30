@@ -342,11 +342,10 @@ const SQL_DOC: &str = "SELECT d.tipo, d.documento_no, d.data_documento, d.data_r
 
 const SQL_LINHAS: &str = "SELECT numero_linha, codigo, descricao, unidade, quantidade_milesimos, preco_unit_cent,
         valor_linha_cent, taxa_iva_bp, codigo_iva, codigo_isencao, tipo_operacao,
-        COALESCE(preco_base_cent, preco_unit_cent), desconto_cent
+        COALESCE(preco_base_cent, preco_unit_cent), desconto_cent, iva_linha_cent
     FROM documento_linha WHERE documento_id = ?1 ORDER BY numero_linha";
 
-const SQL_REC: &str = "SELECT documento_no, data_documento, data_registo, cliente_nome, cliente_nif, cliente_pais, total_cent, jws,
-        EXISTS (SELECT 1 FROM estorno e WHERE e.recibo_id = recibo.id)
+const SQL_REC: &str = "SELECT documento_no, data_documento, data_registo, cliente_nome, cliente_nif, cliente_pais, total_cent, jws
     FROM recibo WHERE id = ?1";
 
 const SQL_ITENS: &str = "SELECT i.documento_no, d.data_documento, i.valor_cent
@@ -397,11 +396,9 @@ pub fn json_documento(conn: &Connection, id: i64) -> Result<Value, String> {
             l.insert("unitOfMeasure".to_string(), Value::from(r.get::<_, String>(3)?));
             l.insert("unitPrice".to_string(), num(preco));
             l.insert("unitPriceBase".to_string(), num(r.get(11)?));
-            // A CONFIRMAR na homologação: unitPriceBase antes do desconto e settlementAmount por linha.
-            let desconto: i64 = r.get(12)?;
-            if desconto > 0 {
-                l.insert("settlementAmount".to_string(), num(desconto));
-            }
+            // settlementAmount é obrigatório em todas as linhas (0 quando não há desconto).
+            // A CONFIRMAR na homologação: unitPriceBase antes do desconto.
+            l.insert("settlementAmount".to_string(), num(r.get(12)?));
             if nc {
                 if let Some(rf) = &referencia {
                     let mut refm = Map::new();
@@ -418,6 +415,8 @@ pub fn json_documento(conn: &Connection, id: i64) -> Result<Value, String> {
             imposto.insert("taxCountryRegion".to_string(), Value::from("AO"));
             imposto.insert("taxCode".to_string(), Value::from(r.get::<_, String>(8)?));
             imposto.insert("taxPercentage".to_string(), pct_json(taxa_bp));
+            // Imposto da linha, já arredondado por excesso na emissão: a soma tem de dar o taxPayable.
+            imposto.insert("taxContribution".to_string(), num(r.get(13)?));
             if taxa_bp == 0 {
                 if let Some(co) = r.get::<_, Option<String>>(9)? {
                     imposto.insert("taxExemptionCode".to_string(), Value::from(co));
@@ -444,6 +443,7 @@ pub fn json_documento(conn: &Connection, id: i64) -> Result<Value, String> {
 }
 
 /// O recibo (RG): sem `lines`, com `paymentReceipt.sourceDocuments` (um item por documento regularizado).
+/// Um recibo estornado segue como N (a AGT só admite N e C); o ecrã de envios avisa do estorno.
 /// A CONFIRMAR: a documentação nomeia `sourceDocuments`, `sourceDocumentID`, `OriginatingON`,
 /// `documentDate` e `creditAmount`, mas não mostra um exemplo completo.
 pub fn json_recibo(conn: &Connection, id: i64) -> Result<Value, String> {
@@ -452,7 +452,7 @@ pub fn json_recibo(conn: &Connection, id: i64) -> Result<Value, String> {
             let total: i64 = r.get(6)?;
             let mut m = Map::new();
             m.insert("documentNo".to_string(), Value::from(r.get::<_, String>(0)?));
-            m.insert("documentStatus".to_string(), Value::from(if r.get::<_, bool>(8)? { "A" } else { "N" }));
+            m.insert("documentStatus".to_string(), Value::from("N"));
             m.insert("jwsDocumentSignature".to_string(), Value::from(r.get::<_, String>(7)?));
             m.insert("documentDate".to_string(), Value::from(r.get::<_, String>(1)?));
             m.insert("documentType".to_string(), Value::from("RG"));
@@ -480,7 +480,7 @@ pub fn json_recibo(conn: &Connection, id: i64) -> Result<Value, String> {
         .enumerate()
         .map(|(i, (origem, valor))| {
             let mut item = Map::new();
-            item.insert("lineNumber".to_string(), Value::from((i + 1) as i64));
+            item.insert("lineNo".to_string(), Value::from((i + 1) as i64));
             item.insert("sourceDocumentID".to_string(), Value::Object(origem));
             item.insert("creditAmount".to_string(), num(valor));
             Value::Object(item)
@@ -584,7 +584,7 @@ pub fn montar_pedido_serie(ctx: &Contexto, agora: &str, ano: i64, tipo: &str, es
 }
 
 /// `listarSeries`, sem filtros.
-/// A CONFIRMAR na homologação: o `jwsSignature` assina só o taxRegistrationNumber.
+/// O `jwsSignature` assina só o taxRegistrationNumber ("Payload assinatura Listar Serie").
 pub fn montar_lista_series(ctx: &Contexto, uuid: &str, agora: &str) -> Result<Value, String> {
     let jws = assinatura::assinar_jws(&json!({ "taxRegistrationNumber": ctx.nif }), ctx.chave)?;
     Ok(json!({
@@ -620,6 +620,8 @@ pub fn interpretar_lista_series(r: &RespostaHttp) -> Result<Vec<SerieAgt>, Strin
     }
     let lista = v
         .get("seriesInfo")
+        // o exemplo de resposta da AGT escreve "seriresInfo"
+        .or_else(|| v.get("seriresInfo"))
         .and_then(Value::as_array)
         .ok_or_else(|| "Resposta da AGT sem a lista de séries.".to_string())?;
     Ok(lista
@@ -695,9 +697,22 @@ fn cortar(s: &str) -> String {
 
 /// Lê a `errorList` da AGT: cada erro é um objecto {idError, descriptionError}. Textos vazios
 /// (a documentação mostra `[""]` numa resposta de sucesso) são ignorados.
+/// O `obterEstado` usa {errorCode, errorDescription}; aceitam-se os dois formatos.
 fn erros_de(v: &Value) -> Vec<String> {
+    erros_na_lista(v, "errorList")
+}
+
+fn codigo_de(e: &Value) -> Option<&str> {
+    e.get("idError").or_else(|| e.get("errorCode")).and_then(Value::as_str)
+}
+
+fn tem_e09(v: &Value, chave: &str) -> bool {
+    v.get(chave).and_then(Value::as_array).map_or(false, |l| l.iter().any(|e| codigo_de(e) == Some("E09")))
+}
+
+fn erros_na_lista(v: &Value, chave: &str) -> Vec<String> {
     let mut saida: Vec<String> = Vec::new();
-    if let Some(Value::Array(lista)) = v.get("errorList") {
+    if let Some(Value::Array(lista)) = v.get(chave) {
         for e in lista {
             match e {
                 Value::String(s) => {
@@ -706,8 +721,8 @@ fn erros_de(v: &Value) -> Vec<String> {
                     }
                 }
                 Value::Object(o) => {
-                    let id = o.get("idError").and_then(Value::as_str);
-                    let descricao = o.get("descriptionError").and_then(Value::as_str);
+                    let id = codigo_de(e);
+                    let descricao = o.get("descriptionError").or_else(|| o.get("errorDescription")).and_then(Value::as_str);
                     match (id, descricao) {
                         (Some(c), Some(m)) => saida.push(format!("{}: {}", c, m)),
                         (None, Some(m)) => saida.push(m.to_string()),
@@ -743,6 +758,12 @@ fn texto_ou_numero(v: Option<&Value>) -> Option<String> {
 /// Resposta ao `registarFactura`: 200 com `requestID` (a validação é diferida); 400 com `errorList`.
 pub fn interpretar_registo(r: &RespostaHttp) -> ResultadoEnvio {
     let corpo: Option<Value> = serde_json::from_str(&r.corpo).ok();
+    // A AGT devolve o requestID do primeiro registo quando o pedido é repetido: segue para a consulta.
+    if matches!(r.estado, 200..=299 | 400 | 409 | 422) {
+        if let Some(id) = corpo.as_ref().and_then(|v| texto_ou_numero(v.get("requestID"))) {
+            return ResultadoEnvio::Aceite(id);
+        }
+    }
     match r.estado {
         200..=299 => {
             let v = match &corpo {
@@ -753,10 +774,7 @@ pub fn interpretar_registo(r: &RespostaHttp) -> ResultadoEnvio {
             if !erros.is_empty() {
                 return ResultadoEnvio::Rejeitado(cortar(&erros.join("; ")));
             }
-            match texto_ou_numero(v.get("requestID")) {
-                Some(id) => ResultadoEnvio::Aceite(id),
-                None => ResultadoEnvio::Repetir("Resposta da AGT sem requestID.".to_string()),
-            }
+            ResultadoEnvio::Repetir("Resposta da AGT sem requestID.".to_string())
         }
         401 | 403 | 404 | 408 | 429 => {
             ResultadoEnvio::Repetir(format!("A AGT respondeu {}. {}", r.estado, resumo_corpo(&corpo, &r.corpo)))
@@ -798,16 +816,18 @@ pub fn interpretar_estado(r: &RespostaHttp, documento_no: &str) -> ResultadoEsta
                 .or_else(|| if lista.len() == 1 { Some(lista[0]) } else { None });
             let item = match do_documento {
                 Some(i) => i,
+                // o pedido inteiro foi recusado: o motivo vem em requestErrorList
+                None if tem_e09(&v, "requestErrorList") => return ResultadoEstado::Validado,
+                None if !erros_na_lista(&v, "requestErrorList").is_empty() => {
+                    return ResultadoEstado::Rejeitado(cortar(&erros_na_lista(&v, "requestErrorList").join("; ")))
+                }
                 None => return ResultadoEstado::Falha("A resposta da AGT não traz o estado deste documento.".to_string()),
             };
             let erros = erros_de(item);
             match item.get("documentStatus").and_then(Value::as_str) {
                 Some("V") => ResultadoEstado::Validado,
                 Some("I") => {
-                    let ja_validado = match item.get("errorList") {
-                        Some(Value::Array(l)) => l.iter().any(|e| e.get("idError").and_then(Value::as_str) == Some("E09")),
-                        _ => false,
-                    };
+                    let ja_validado = tem_e09(item, "errorList");
                     if ja_validado {
                         ResultadoEstado::Validado
                     } else if erros.is_empty() {
@@ -989,23 +1009,25 @@ pub fn preparar_envios(conn: &Connection, versao_programa: &str, limite: i64) ->
     let ctx = Contexto { nif: &nif, software: &software, chave: &chave };
     let url = format!("{}/{}", base, SERVICO_REGISTAR);
     let mut st = conn
-        .prepare("SELECT id, tipo, documento_id, recibo_id FROM envio WHERE estado = 'pendente' ORDER BY id LIMIT ?1")
+        .prepare("SELECT id, tipo, documento_id, recibo_id, submissao FROM envio WHERE estado = 'pendente' ORDER BY id LIMIT ?1")
         .map_err(es)?;
     let fila = st
         .query_map(params![limite], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, Option<i64>>(3)?))
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, Option<i64>>(3)?, r.get::<_, Option<String>>(4)?))
         })
         .map_err(es)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(es)?;
     let mut preparados: Vec<Preparado> = Vec::new();
-    for (envio_id, tipo, documento_id, recibo_id) in fila {
+    for (envio_id, tipo, documento_id, recibo_id, anterior) in fila {
         let documento = match (tipo.as_str(), documento_id, recibo_id) {
             ("documento", Some(d), _) => json_documento(conn, d),
             ("recibo", _, Some(r)) => json_recibo(conn, r),
             _ => Err("Envio sem documento.".to_string()),
         };
-        let uuid = uuid_v4();
+        // Um reenvio usa o mesmo submissionUUID. Grava-se antes de enviar, para resistir a um fecho do programa.
+        let uuid = anterior.filter(|u| u.len() == 36).unwrap_or_else(uuid_v4);
+        conn.execute("UPDATE envio SET submissao = ?2 WHERE id = ?1", params![envio_id, uuid]).map_err(es)?;
         let pedido = documento
             .map(|d| montar_pedido(&ctx, d, &uuid, &agora))
             .and_then(|p| serde_json::to_string(&p).map_err(|e| e.to_string()));
@@ -1093,7 +1115,7 @@ pub fn preparar_consultas(conn: &Connection, versao_programa: &str, limite: i64)
     let ctx = Contexto { nif: &nif, software: &software, chave: &chave };
     let url = format!("{}/{}", base, SERVICO_ESTADO);
     let mut st = conn
-        .prepare("SELECT id, documento_no, submissao FROM envio WHERE estado = 'enviado' AND submissao IS NOT NULL ORDER BY id LIMIT ?1")
+        .prepare("SELECT id, documento_no, submissao FROM envio WHERE estado = 'enviado' AND submissao IS NOT NULL ORDER BY actualizado_em, id LIMIT ?1")
         .map_err(es)?;
     let fila = st
         .query_map(params![limite], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
@@ -1157,7 +1179,7 @@ pub fn registar_estados(conn: &Connection, resultados: &[(i64, ResultadoEstado)]
 pub fn tentar_de_novo(conn: &Connection, id: i64) -> Result<(), String> {
     let n = conn
         .execute(
-            "UPDATE envio SET estado = 'pendente', mensagem = NULL, actualizado_em = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+            "UPDATE envio SET estado = 'pendente', submissao = NULL, mensagem = NULL, actualizado_em = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
              WHERE id = ?1 AND estado = 'rejeitado'
                AND documento_no NOT IN (SELECT rejeitado_no FROM correccao)",
             params![id],
@@ -1545,7 +1567,7 @@ mod testes {
         assert_eq!(linhas[0]["creditAmount"].as_f64(), Some(577500.75));
         assert!(linhas[0].get("debitAmount").is_none());
         assert!(linhas[0].get("referenceInfo").is_none());
-        assert!(linhas[0].get("settlementAmount").is_none());
+        assert_eq!(linhas[0]["settlementAmount"], 0);
         assert!(linhas[0].get("taxPointDate").is_none());
         assert_eq!(linhas[0]["taxes"][0]["taxType"], "IVA");
         assert_eq!(linhas[0]["taxes"][0]["taxCountryRegion"], "AO");
@@ -1555,6 +1577,9 @@ mod testes {
         assert_eq!(linhas[1]["quantity"], 1);
         assert_eq!(linhas[1]["taxes"][0]["taxPercentage"], 0);
         assert_eq!(linhas[1]["taxes"][0]["taxExemptionCode"], "M00");
+        assert_eq!(linhas[1]["taxes"][0]["taxContribution"], 0);
+        let soma: f64 = linhas.iter().map(|x| x["taxes"][0]["taxContribution"].as_f64().unwrap()).sum();
+        assert!((soma - 80850.11).abs() < 0.001);
         assert!(linhas[1]["taxes"][0].get("taxExemptionReason").is_none());
         assert_eq!(v["documentTotals"]["taxPayable"].as_f64(), Some(80850.11));
         assert_eq!(v["documentTotals"]["netTotal"].as_f64(), Some(578500.75));
@@ -1584,7 +1609,7 @@ mod testes {
         assert_eq!(v["customerTaxID"], "5001234567");
         assert!(v.get("lines").is_none());
         let origem = &v["paymentReceipt"]["sourceDocuments"][0];
-        assert_eq!(origem["lineNumber"], 1);
+        assert_eq!(origem["lineNo"], 1);
         assert_eq!(origem["sourceDocumentID"]["OriginatingON"], "FT FT2026A/1");
         assert_eq!(origem["sourceDocumentID"]["documentDate"], Value::from(d));
         assert_eq!(origem["creditAmount"], 10);
@@ -1669,6 +1694,21 @@ mod testes {
             ResultadoEnvio::Rejeitado(m) => assert_eq!(m.chars().count(), 400),
             outro => panic!("{:?}", outro),
         }
+    }
+
+    #[test]
+    fn pedido_repetido_e_recusa_do_pedido_inteiro() {
+        let resp_de = |e: u16, c: &str| RespostaHttp { estado: e, corpo: c.to_string() };
+        assert_eq!(
+            interpretar_registo(&resp_de(400, r#"{"requestID":"R1","errorList":[{"idError":"E99","descriptionError":"repetido"}]}"#)),
+            ResultadoEnvio::Aceite("R1".to_string())
+        );
+        let estado = |c: &str| interpretar_estado(&resp_de(200, c), "FT A/1");
+        assert_eq!(
+            estado(r#"{"resultCode":"2","documentStatusList":[],"requestErrorList":[{"errorCode":"E40","errorDescription":"Assinatura"}]}"#),
+            ResultadoEstado::Rejeitado("E40: Assinatura".to_string())
+        );
+        assert_eq!(estado(r#"{"resultCode":2,"documentStatusList":[],"requestErrorList":[{"errorCode":"E09"}]}"#), ResultadoEstado::Validado);
     }
 
     #[test]
@@ -1844,6 +1884,9 @@ mod testes {
         let (est, tent, _, msg) = linha_envio(&c, "FT FT2026A/2");
         assert_eq!((est.as_str(), tent), ("pendente", 2));
         assert!(msg.unwrap().contains("Sem ligação"));
+        // o reenvio leva o mesmo submissionUUID
+        let uuid = linha_envio(&c, "FT FT2026A/2").2.unwrap();
+        assert!(t.pedidos.borrow()[0].1.contains(&uuid));
 
         // um rejeitado não volta à fila sozinho, mas pode voltar a pedido
         assert_eq!(enviar_tudo(&c, &Falso::novo(vec![])).enviados, 1);
