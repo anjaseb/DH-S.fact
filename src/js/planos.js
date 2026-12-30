@@ -50,10 +50,23 @@ async function consultarPlano(nif){
   guardar(l&&{nif,...l});
   return l;
 }
+// Aviso de suspensão, para todos os utilizadores.
+async function avisarSuspensao(){
+  const e=$('#suspensao');e.hidden=true;
+  if(!TAURI||!S)return;
+  let s=null;
+  try{s=await inv('estado_suspensao')}catch(x){return}
+  if(!s)return;
+  const [data,activa]=s,d=data.split('-').reverse().join('/');
+  e.textContent=(activa?`A emissão de documentos está suspensa desde ${d}. Pode consultar, imprimir e exportar o SAF-T.`:`A emissão de documentos será suspensa em ${d}.`)
+    +' Contacte o produtor: 931 052 964 / 931 580 232 · empresa.domingosshumba@gmail.com';
+  e.hidden=false;
+}
 // Aviso no Painel, só ao administrador, quando faltam 30 dias ou menos. Sem internet usa o plano guardado.
 async function avisarPlano(){
   const e=$('#plano-fim');e.hidden=true;
   if(!TAURI||!S)return;
+  await avisarSuspensao();
   await temPlanoPago(); // reconfirma o plano uma vez por dia
   if(S?.papel!=='admin')return;
   let nif='';

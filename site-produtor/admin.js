@@ -49,7 +49,7 @@ async function carregar(){
   [pedidos,licencas]=await Promise.all([
     pedir('/rest/v1/pedido?estado=eq.pendente&order=criado_em'),
     pedir('/rest/v1/licenca?order=fim.desc&limit=1000')]);
-  el('entrar').hidden=true;el('painel').hidden=false;desenhar();avisar();
+  el('entrar').hidden=true;el('painel').hidden=false;desenhar();avisar();window.carregarContas?.();
 }
 const titulo=document.title;
 function avisar(){

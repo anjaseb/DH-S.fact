@@ -205,6 +205,7 @@ fn main() {
             cmds::solicitar_serie_agt,
             cmds::listar_series_agt,
             cmds::obter_logo,
+            licenca::estado_suspensao,
             cmds::guardar_logo,
             actualizacao::procurar_actualizacao,
             actualizacao::instalar_actualizacao,

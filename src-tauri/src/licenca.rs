@@ -281,6 +281,7 @@ pub fn iniciar_verificacao(app: tauri::AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(5));
         let recusado = matches!(verificar(&app.state::<Guarda>(), &id).as_deref(), Ok("codigo" | "limite"));
+        let _ = sincronizar_conta(&app.state::<Guarda>(), &id);
         std::thread::sleep(std::time::Duration::from_secs(if recusado { 595 } else { 3595 }));
     });
 }
@@ -288,9 +289,74 @@ pub fn iniciar_verificacao(app: tauri::AppHandle) {
 /// Na primeira emissão a série fica deste computador; outro computador tem de usar outra.
 /// Sem identificador (testes) ou em experiência não há restrição.
 pub fn serie_deste_computador(c: &Connection, serie: i64) -> Result<(), String> {
+    // Conta suspensa pelo produtor: não se emite, mas consulta, impressão e SAF-T continuam.
+    if !URL.is_empty() && !crate::modo::experiencia() && matches!(suspensao(c)?, Some((_, true))) {
+        return Err("A emissão está suspensa para esta empresa. Contacte o produtor do DH s.fact.".into());
+    }
     match COMPUTADOR.get() {
         Some(id) if !crate::modo::experiencia() => reservar_serie(c, serie, id),
         _ => Ok(()),
+    }
+}
+
+/// Data a partir da qual a emissão fica suspensa, e se essa data já chegou.
+fn suspensao(c: &Connection) -> Result<Option<(String, bool)>, String> {
+    use rusqlite::OptionalExtension;
+    c.query_row(
+        "SELECT valor, valor <= date('now', '+1 hour') FROM configuracao WHERE chave = 'suspensa_desde'",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn estado_suspensao(estado: State<'_, Guarda>) -> Result<Option<(String, bool)>, String> {
+    let g = bloquear(&estado)?;
+    suspensao(exigir(&g, false)?)
+}
+
+/// Regista a empresa e os contactos no servidor e guarda a data de suspensão, se houver.
+/// Sem resposta, vale o que já está guardado.
+fn sincronizar_conta(estado: &Guarda, id: &str) -> Result<(), String> {
+    if URL.is_empty() || crate::modo::experiencia() {
+        return Ok(());
+    }
+    let corpo = {
+        let g = bloquear(estado)?;
+        let c = g.conn.as_ref().ok_or("Base de dados indisponível.")?;
+        c.query_row("SELECT upper(trim(nif)), nome, email, telefone, morada FROM empresa WHERE id = 1", [], |r| {
+            let nif: String = r.get(0)?;
+            let nome: String = r.get(1)?;
+            let email: Option<String> = r.get(2)?;
+            let telefone: Option<String> = r.get(3)?;
+            let morada: String = r.get(4)?;
+            Ok(json!({ "p_nif": nif, "p_id": id, "p_nome": nome, "p_email": email,
+                "p_telefone": telefone, "p_morada": morada, "p_versao": env!("CARGO_PKG_VERSION") }))
+        })
+        .map_err(|e| e.to_string())?
+        .to_string()
+    };
+    let r = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?
+        .post(format!("{URL}/rest/v1/rpc/registar_conta"))
+        .header("apikey", CHAVE)
+        .header("Content-Type", "application/json")
+        .body(corpo)
+        .send()
+        .map_err(|e| e.to_string())?;
+    if !r.status().is_success() {
+        return Err("Não foi possível registar a conta.".into());
+    }
+    let v: Value = serde_json::from_str(&r.text().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let g = bloquear(estado)?;
+    let c = g.conn.as_ref().ok_or("Base de dados indisponível.")?;
+    match v.as_str() {
+        Some(data) => gravar(c, "suspensa_desde", data),
+        None => c.execute("DELETE FROM configuracao WHERE chave = 'suspensa_desde'", []).map(|_| ()).map_err(|e| e.to_string()),
     }
 }
 
