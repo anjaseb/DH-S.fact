@@ -540,21 +540,22 @@ pub struct Contexto<'a> {
     pub chave: &'a RsaPrivateKey,
 }
 
-/// Assina o recibo com os valores que vão no pedido (os recibos antigos foram assinados com imposto 0).
-/// RS256 é determinística: nos recibos novos o resultado é igual ao que está gravado.
-fn assinar_recibo(ctx: &Contexto, mut recibo: Value) -> Result<Value, String> {
+/// Assina o documento ou recibo no momento do envio, com a chave activa e os valores que vão no pedido:
+/// a chave pode ter sido trocada ou revogada depois da emissão, e os recibos antigos foram assinados
+/// com imposto 0. RS256 é determinística: sem mudanças, o resultado é igual ao que está gravado.
+fn assinar_no_envio(ctx: &Contexto, mut documento: Value) -> Result<Value, String> {
     let assinado = json!({
-        "documentNo": recibo["documentNo"],
+        "documentNo": documento["documentNo"],
         "taxRegistrationNumber": ctx.nif,
-        "documentType": recibo["documentType"],
-        "documentDate": recibo["documentDate"],
-        "customerTaxID": recibo["customerTaxID"],
-        "customerCountry": recibo["customerCountry"],
-        "companyName": recibo["companyName"],
-        "documentTotals": recibo["documentTotals"]
+        "documentType": documento["documentType"],
+        "documentDate": documento["documentDate"],
+        "customerTaxID": documento["customerTaxID"],
+        "customerCountry": documento["customerCountry"],
+        "companyName": documento["companyName"],
+        "documentTotals": documento["documentTotals"]
     });
-    recibo["jwsDocumentSignature"] = Value::from(assinatura::assinar_jws(&assinado, ctx.chave)?);
-    Ok(recibo)
+    documento["jwsDocumentSignature"] = Value::from(assinatura::assinar_jws(&assinado, ctx.chave)?);
+    Ok(documento)
 }
 
 /// `registarFactura`: o pedido não leva `jwsSignature` próprio; cada documento leva a sua
@@ -1052,13 +1053,14 @@ pub fn preparar_envios(conn: &Connection, versao_programa: &str, limite: i64) ->
     for (envio_id, tipo, documento_id, recibo_id, anterior) in fila {
         let documento = match (tipo.as_str(), documento_id, recibo_id) {
             ("documento", Some(d), _) => json_documento(conn, d),
-            ("recibo", _, Some(r)) => json_recibo(conn, r).and_then(|v| assinar_recibo(&ctx, v)),
+            ("recibo", _, Some(r)) => json_recibo(conn, r),
             _ => Err("Envio sem documento.".to_string()),
         };
         // Um reenvio usa o mesmo submissionUUID. Grava-se antes de enviar, para resistir a um fecho do programa.
         let uuid = anterior.filter(|u| u.len() == 36).unwrap_or_else(uuid_v4);
         conn.execute("UPDATE envio SET submissao = ?2 WHERE id = ?1", params![envio_id, uuid]).map_err(es)?;
         let pedido = documento
+            .and_then(|d| assinar_no_envio(&ctx, d))
             .map(|d| montar_pedido(&ctx, d, &uuid, &agora))
             .and_then(|p| serde_json::to_string(&p).map_err(|e| e.to_string()));
         match pedido {
