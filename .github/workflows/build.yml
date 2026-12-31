@@ -81,3 +81,41 @@ jobs:
       # Correm depois de o instalador ficar guardado, para não o perder se um teste falhar.
       - name: Testes
         run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  # Instalador para Windows 10 de 32 bits. Trabalho separado: se falhar, o de 64 bits sai na mesma.
+  windows32:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: i686-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Usar o Perl da Strawberry
+        shell: pwsh
+        run: |
+          "C:\Strawberry\perl\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "C:\Strawberry\c\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Instalar dependências
+        shell: bash
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Compilar instalador de 32 bits
+        run: npm run build -- --target i686-pc-windows-msvc
+
+      - name: Guardar instalador de 32 bits
+        uses: actions/upload-artifact@v4
+        with:
+          name: dh-sfact-instalador-windows-32bits
+          path: src-tauri/target/i686-pc-windows-msvc/release/bundle/nsis/*.exe
+          if-no-files-found: error
