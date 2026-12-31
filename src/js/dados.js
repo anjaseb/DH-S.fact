@@ -253,7 +253,7 @@ async function carregarDefinicoes(){
   $('#cifra').value=CIFRA?'Cifrada (SQLCipher '+CIFRA+')':'Indisponível no modo navegador';
   await carregarBase();
   $('#t-est').innerHTML=EST.map(e=>`<tr><td>${esc(e.nome)}</td><td>${esc(e.morada)}</td><td><span class="b ${e.activo?'ok':'wn'}">${e.activo?'Activo':'Inactivo'}</span></td></tr>`).join('');
-  $('#t-ser').innerHTML=SER.map(s=>`<tr><td>${esc(s.estabelecimento)}</td><td>${esc(s.tipo_documento)}</td><td>${esc(s.codigo)}</td><td>${s.ano}</td></tr>`).join('');
+  $('#t-ser').innerHTML=SER.map(s=>`<tr><td>${esc(s.estabelecimento)}</td><td>${esc(s.tipo_documento)}</td><td>${esc(s.codigo)}${s.contingencia?' (contingência)':''}</td><td>${s.ano}</td></tr>`).join('');
   $('#ser-vazio').hidden=SER.length>0;
   const adm=S&&S.papel==='admin';
   $('#est-novo').hidden=!adm;$('#ser-avancado').hidden=!adm;$('#emp-guardar').hidden=!adm;
@@ -286,7 +286,7 @@ $('#ser-nova').addEventListener('click',()=>{
 ligar('#f-ser',async(d,f)=>{
   const ano=parseInt(d.ano,10);
   if(!/^\d{4}$/.test(d.ano)||isNaN(ano))throw new Error('Ano inválido.');
-  await inv('registar_serie',{dados:{estabelecimento_id:+d.estabelecimento_id,tipo_documento:d.tipo_documento,codigo:d.codigo,ano:ano}});
+  await inv('registar_serie',{dados:{estabelecimento_id:+d.estabelecimento_id,tipo_documento:d.tipo_documento,codigo:d.codigo,ano:ano,contingencia:!!$('#f-ser').elements.contingencia.checked}});
   f.closest('dialog').close();await carregarBase();carregarDefinicoes();
 });
 
@@ -493,6 +493,7 @@ function htmlFolha(f){
     h+='<table><thead><tr><th>Código</th><th>Descrição</th><th class="r">Qtd.</th><th>Un.</th><th class="r">Preço unit.</th><th class="r">IVA</th><th class="r">Total s/ IVA</th></tr></thead><tbody>'+f.linhas.map(l=>`<tr><td>${esc(l.codigo)}</td><td>${esc(l.descricao)}<br><small>Preço unit.: ${extensoKz(l.preco_unit_cent)}</small></td><td class="r">${fmtQtd(l.quantidade_milesimos)}</td><td>${esc(l.unidade)}</td><td class="r">${kzc(l.preco_unit_cent)}</td><td class="r">${l.taxa_iva_bp===0?'Isento':pct(l.taxa_iva_bp)}</td><td class="r">${kzc(l.valor_linha_cent)}</td></tr>`).join('')+'</tbody></table>';
     h+='<table><thead><tr><th>Resumo do IVA</th><th>Motivo de isenção</th><th class="r">Incidência</th><th class="r">IVA</th></tr></thead><tbody>'+f.impostos.map(i=>`<tr><td>${i.taxa_iva_bp===0?'Isento':pct(i.taxa_iva_bp)} (${esc(i.codigo_iva)})</td><td>${i.codigo_isencao?esc(i.codigo_isencao)+(i.motivo_isencao?' · '+esc(i.motivo_isencao):''):'—'}</td><td class="r">${kzc(i.incidencia_cent)}</td><td class="r">${kzc(i.iva_cent)}</td></tr>`).join('')+'</tbody></table>';
     h+=`<div class="tot"><span>Total sem IVA: ${kzc(f.total_sem_iva_cent)}</span><span>IVA: ${kzc(f.total_iva_cent)}</span><span>Total: ${kzc(f.total_cent)}</span></div>`;
+    if(f.retencao_cent)h+=`<div class="tot"><span>Retenção na fonte: ${kzc(f.retencao_cent)}</span><span>A pagar: ${kzc(f.total_cent-f.retencao_cent)}</span></div>`;
   }
   if(f.pagamento){
     const p=f.pagamento;
@@ -723,10 +724,14 @@ $('#emitir').addEventListener('click',async()=>{
   try{const a=await inv('aviso_relogio');if(a)$('#em-resumo').textContent+=' '+a}catch(x){}
   abrir('#d-emitir');
   $('#em-forma').hidden=PEND.tipo!=='FR';
+  $('#em-ret').hidden=PEND.tipo==='NC';
+  $('#f-emitir').elements.retencao_tipo.value='';
 });
 ligar('#f-emitir',async(d,f)=>{
   const entregue=PEND.tipo==='FR'&&/numer|dinheiro|^NU$/i.test(d.forma)?valorEntregue('tr-venda'):null,total=+$('#tr-venda').dataset.total||0;
-  const r=await inv('emitir_documento',{dados:{...PEND,forma:PEND.tipo==='FR'?d.forma:null}});
+  const taxaRet=Math.round(parseFloat(String(d.retencao_pct||'').replace(',','.'))*100);
+  if(d.retencao_tipo&&!(taxaRet>0&&taxaRet<10000))throw new Error('Indique a taxa de retenção (ex.: 6,5).');
+  const r=await inv('emitir_documento',{dados:{...PEND,forma:PEND.tipo==='FR'?d.forma:null,retencao_tipo:d.retencao_tipo||null,retencao_bp:d.retencao_tipo?taxaRet:null}});
   if(entregue!==null&&entregue>=total)TROCO={doc:r.documento_no,entregue};
   if(typeof enviarAposEmitir==='function')enviarAposEmitir();
   f.closest('dialog').close();PEND=null;CORRIGE=null;$('#n-rep').checked=false;

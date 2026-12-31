@@ -2,7 +2,7 @@
 let FOLHA=null;
 // Troco da venda acabada de emitir: fica só em memória, até fechar o programa.
 let TROCO=null;
-const linhasTroco=f=>TROCO&&TROCO.doc===f.documento_no?[['Entregue',kzc(TROCO.entregue)],['Troco',kzc(TROCO.entregue-f.total_cent)]]:[];
+const linhasTroco=f=>TROCO&&TROCO.doc===f.documento_no?[['Entregue',kzc(TROCO.entregue)],['Troco',kzc(TROCO.entregue-f.total_cent+(f.retencao_cent||0))]]:[];
 const formato=()=>$('#pre-formato').value||'a4';
 // Formatos de folha inteira (o resto são talões térmicos).
 const FOLHAS={a4:'A4',a5:'A5',carta:'letter'};
@@ -27,6 +27,7 @@ function htmlTalao(f){
     h+='<hr>'+f.linhas.map(l=>`<div>${esc(l.descricao)}</div>`+par(`${fmtQtd(l.quantidade_milesimos)} ${esc(l.unidade)} x ${kzc(l.preco_unit_cent)} (${taxa(l.taxa_iva_bp)})`,kzc(l.valor_linha_cent))+`<div>Preço unitário: ${extensoKz(l.preco_unit_cent)}</div>`).join('');
     h+='<hr>'+f.impostos.map(i=>par(`IVA ${taxa(i.taxa_iva_bp)} s/ ${kzc(i.incidencia_cent)}`,kzc(i.iva_cent))+(i.codigo_isencao?`<div>${esc(i.codigo_isencao)} ${esc(i.motivo_isencao||'')}</div>`:'')).join('');
     h+=par('Total sem IVA',kzc(f.total_sem_iva_cent))+par('IVA',kzc(f.total_iva_cent))+par('TOTAL',kzc(f.total_cent),'g');
+    if(f.retencao_cent)h+=par('Retenção na fonte',kzc(f.retencao_cent))+par('A pagar',kzc(f.total_cent-f.retencao_cent),'g');
   }
   h+='<p>Total por extenso: '+extensoKz(f.total_cent)+'</p>';
   if(f.pagamento){

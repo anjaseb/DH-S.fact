@@ -235,7 +235,7 @@ ligar('#f-serie-agt',async(d,f)=>{
   const ano=parseInt(d.ano,10);
   if(!/^\d{4}$/.test(d.ano||'')||isNaN(ano))throw new Error('Ano inválido.');
   if(!(d.numero_estabelecimento||'').trim())throw new Error('Indique o número do estabelecimento na AGT.');
-  const s=await inv('solicitar_serie_agt',{estabelecimentoId:+d.estabelecimento_id,tipoDocumento:d.tipo_documento,ano,numeroEstabelecimento:d.numero_estabelecimento});
+  const s=await inv('solicitar_serie_agt',{estabelecimentoId:+d.estabelecimento_id,tipoDocumento:d.tipo_documento,ano,numeroEstabelecimento:d.numero_estabelecimento,contingencia:!!f.elements.contingencia.checked});
   f.closest('dialog').close();
   await carregarBase();carregarDefinicoes();
   aviso('Série '+s.codigo+' criada pela AGT e registada.');
