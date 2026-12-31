@@ -183,6 +183,7 @@ pub fn emitir_com_retencoes(
 
     // Cada documento: do mesmo cliente, regularizável, e dentro do valor em aberto.
     let mut total: i64 = 0;
+    let mut liquido: i64 = 0;
     let mut doc_nos: Vec<String> = Vec::with_capacity(itens.len());
     let mut data_min = String::new();
     for i in itens {
@@ -221,6 +222,14 @@ pub fn emitir_com_retencoes(
             return Err(format!("O valor para {d_no} excede o valor em aberto."));
         }
         total = total.checked_add(i.valor_cent).ok_or("Total demasiado grande.")?;
+        let (sem_iva, doc_total): (i64, i64) = conn
+            .query_row(
+                "SELECT total_sem_iva_cent, total_cent FROM documento WHERE id = ?1",
+                params![i.documento_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(es)?;
+        liquido += crate::agt::parte_sem_iva(i.valor_cent, sem_iva, doc_total);
         if d_data > data_min {
             data_min = d_data;
         }
@@ -264,7 +273,7 @@ pub fn emitir_com_retencoes(
         .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')", [], |r| r.get(0))
         .map_err(es)?;
 
-    // Totais do recibo na assinatura: imposto 0 e valor recebido. A CONFIRMAR na homologação.
+    // Totais do recibo na assinatura: os mesmos do pedido à AGT (base e IVA dos documentos pagos).
     let payload = assinatura::payload_documento(&DocAssinar {
         document_no: &documento_no,
         tax_registration_number: &emp_nif,
@@ -273,8 +282,8 @@ pub fn emitir_com_retencoes(
         customer_tax_id: &c_nif,
         customer_country: &c_pais,
         company_name: &c_nome,
-        tax_payable: 0,
-        net_total: total,
+        tax_payable: total - liquido,
+        net_total: liquido,
         gross_total: total,
     });
     let jws = assinatura::assinar_jws(&payload, &chave)?;
@@ -484,7 +493,7 @@ mod testes {
         let p = assinatura::verificar_jws(&jws, &pk).unwrap();
         assert_eq!(p["documentType"], "RG");
         assert_eq!(p["documentNo"], "RG RG2026A/1");
-        assert_eq!(p["documentTotals"]["taxPayable"].as_i64().unwrap(), 0);
+        assert_eq!(p["documentTotals"]["taxPayable"].as_f64().unwrap(), 60040.42);
         assert_eq!(p["documentTotals"]["grossTotal"].as_f64().unwrap(), (TOTAL + 5_000_000) as f64 / 100.0);
     }
 

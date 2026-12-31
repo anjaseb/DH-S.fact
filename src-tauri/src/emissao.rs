@@ -56,7 +56,41 @@ pub struct Preparado {
     pub series_criadas: usize,
 }
 
-/// Cria a chave local e as séries que faltam. Não mexe em nada do que já existe.
+/// Condição SQL que reconhece uma série criada pelo próprio programa (ver `garantir_com`).
+const SERIE_LOCAL: &str = "codigo = tipo_documento || ano || 'DH' || CASE estabelecimento_id WHEN 1 THEN '' ELSE estabelecimento_id END";
+
+/// Com a chave verdadeira activa: desactiva as séries locais e tira da fila de envio os documentos e
+/// recibos dessas séries, que não têm valor fiscal. Não faz nada enquanto a chave for a local.
+pub fn limpar_series_locais(conn: &Connection) -> Result<(), String> {
+    if chave_e_local(conn)? {
+        return Ok(());
+    }
+    for (tabela, coluna) in [("documento", "documento_id"), ("recibo", "recibo_id")] {
+        conn.execute(
+            &format!(
+                "DELETE FROM envio WHERE estado IN ('pendente', 'rejeitado') AND {coluna} IN
+                     (SELECT id FROM {tabela} WHERE serie_id IN (SELECT id FROM serie WHERE {SERIE_LOCAL}))"
+            ),
+            [],
+        )
+        .map_err(es)?;
+    }
+    conn.execute(&format!("UPDATE serie SET activa = 0 WHERE activa = 1 AND {SERIE_LOCAL}"), []).map_err(es)?;
+    Ok(())
+}
+
+/// Chamada ao importar a chave verdadeira, ANTES de tirar a marca «local»: tudo o que está na fila
+/// foi assinado com a chave local e não pode seguir para a AGT.
+pub fn abandonar_chave_local(conn: &Connection) -> Result<(), String> {
+    if !chave_e_local(conn)? {
+        return Ok(());
+    }
+    conn.execute("DELETE FROM envio WHERE estado IN ('pendente', 'rejeitado')", []).map_err(es)?;
+    limpar_marca_local(conn)?;
+    limpar_series_locais(conn)
+}
+
+/// Cria a chave local e, só enquanto a chave for a local, as séries que faltam.
 pub fn garantir(conn: &Connection, utilizador_id: Option<i64>) -> Result<Preparado, String> {
     garantir_com(conn, utilizador_id, &gerar_chave_pem)
 }
@@ -89,6 +123,11 @@ pub fn garantir_com(
         )
         .map_err(es)?;
         r.chave_criada = true;
+    }
+
+    // Com a chave verdadeira, as séries são as atribuídas pela AGT: não se criam séries locais.
+    if !chave_e_local(conn)? {
+        return Ok(r);
     }
 
     let ano: i64 = conn

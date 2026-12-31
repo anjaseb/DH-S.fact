@@ -1581,7 +1581,7 @@ pub fn importar_chave(estado: State<'_, Guarda>, pem: String) -> Result<EstadoCh
     .map_err(es)?;
     tx.commit().map_err(es)?;
     // A chave verdadeira substitui a chave local: tira-se a marca «local».
-    emissao::limpar_marca_local(conn)?;
+    emissao::abandonar_chave_local(conn)?;
     estado_da_chave(conn)
 }
 

@@ -249,6 +249,8 @@ pub fn problemas(conn: &Connection, versao_programa: &str) -> Result<Vec<String>
         .map_err(es)?;
     if chave == 0 {
         p.push("Falta a chave de assinatura do contribuinte (Definições).".to_string());
+    } else if crate::emissao::chave_e_local(conn)? {
+        p.push("A chave activa foi criada pelo programa: importe a chave do Portal do Contribuinte (Definições).".to_string());
     }
     Ok(p)
 }
@@ -348,7 +350,7 @@ const SQL_LINHAS: &str = "SELECT numero_linha, codigo, descricao, unidade, quant
 const SQL_REC: &str = "SELECT documento_no, data_documento, data_registo, cliente_nome, cliente_nif, cliente_pais, total_cent, jws
     FROM recibo WHERE id = ?1";
 
-const SQL_ITENS: &str = "SELECT i.documento_no, d.data_documento, i.valor_cent
+const SQL_ITENS: &str = "SELECT i.documento_no, d.data_documento, i.valor_cent, d.total_sem_iva_cent, d.total_cent
     FROM recibo_item i JOIN documento d ON d.id = i.documento_id
     WHERE i.recibo_id = ?1 ORDER BY i.id";
 
@@ -442,6 +444,14 @@ pub fn json_documento(conn: &Connection, id: i64) -> Result<Value, String> {
     Ok(Value::Object(cab))
 }
 
+/// Parte sem IVA de um valor pago, na proporção do documento regularizado.
+pub(crate) fn parte_sem_iva(valor: i64, sem_iva: i64, total: i64) -> i64 {
+    if total <= 0 {
+        return valor;
+    }
+    ((valor as i128 * sem_iva as i128 + total as i128 / 2) / total as i128) as i64
+}
+
 /// O recibo (RG): sem `lines`, com `paymentReceipt.sourceDocuments` (um item por documento regularizado).
 /// Um recibo estornado segue como N (a AGT só admite N e C); o ecrã de envios avisa do estorno.
 /// A CONFIRMAR: a documentação nomeia `sourceDocuments`, `sourceDocumentID`, `OriginatingON`,
@@ -470,11 +480,12 @@ pub fn json_recibo(conn: &Connection, id: i64) -> Result<Value, String> {
             origem.insert("OriginatingON".to_string(), Value::from(r.get::<_, String>(0)?));
             origem.insert("documentDate".to_string(), Value::from(r.get::<_, String>(1)?));
             let valor: i64 = r.get(2)?;
-            Ok((origem, valor))
+            Ok((origem, parte_sem_iva(valor, r.get(3)?, r.get(4)?)))
         })
         .map_err(es)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(es)?;
+    let liquido: i64 = origens.iter().map(|(_, v)| *v).sum();
     let documentos: Vec<Value> = origens
         .into_iter()
         .enumerate()
@@ -514,8 +525,8 @@ pub fn json_recibo(conn: &Connection, id: i64) -> Result<Value, String> {
         }
     }
     let mut totais = Map::new();
-    totais.insert("taxPayable".to_string(), Value::from(0));
-    totais.insert("netTotal".to_string(), num(total));
+    totais.insert("taxPayable".to_string(), num(total - liquido));
+    totais.insert("netTotal".to_string(), num(liquido));
     totais.insert("grossTotal".to_string(), num(total));
     cab.insert("documentTotals".to_string(), Value::Object(totais));
     Ok(Value::Object(cab))
@@ -527,6 +538,23 @@ pub struct Contexto<'a> {
     pub nif: &'a str,
     pub software: &'a Value,
     pub chave: &'a RsaPrivateKey,
+}
+
+/// Assina o recibo com os valores que vão no pedido (os recibos antigos foram assinados com imposto 0).
+/// RS256 é determinística: nos recibos novos o resultado é igual ao que está gravado.
+fn assinar_recibo(ctx: &Contexto, mut recibo: Value) -> Result<Value, String> {
+    let assinado = json!({
+        "documentNo": recibo["documentNo"],
+        "taxRegistrationNumber": ctx.nif,
+        "documentType": recibo["documentType"],
+        "documentDate": recibo["documentDate"],
+        "customerTaxID": recibo["customerTaxID"],
+        "customerCountry": recibo["customerCountry"],
+        "companyName": recibo["companyName"],
+        "documentTotals": recibo["documentTotals"]
+    });
+    recibo["jwsDocumentSignature"] = Value::from(assinatura::assinar_jws(&assinado, ctx.chave)?);
+    Ok(recibo)
 }
 
 /// `registarFactura`: o pedido não leva `jwsSignature` próprio; cada documento leva a sua
@@ -572,6 +600,7 @@ pub fn montar_pedido_serie(ctx: &Contexto, agora: &str, ano: i64, tipo: &str, es
     let jws = assinatura::assinar_jws(&assinado, ctx.chave)?;
     Ok(json!({
         "schemaVersion": ESQUEMA,
+        "submissionUUID": uuid_v4(),
         "taxRegistrationNumber": ctx.nif,
         "submissionTimeStamp": agora,
         "softwareInfo": ctx.software,
@@ -1007,6 +1036,7 @@ fn contexto_dados(conn: &Connection, versao_programa: &str) -> Result<(String, S
 pub fn preparar_envios(conn: &Connection, versao_programa: &str, limite: i64) -> Result<(String, Vec<Preparado>), String> {
     let (base, nif, software, agora, chave) = contexto_dados(conn, versao_programa)?;
     let ctx = Contexto { nif: &nif, software: &software, chave: &chave };
+    crate::emissao::limpar_series_locais(conn)?;
     let url = format!("{}/{}", base, SERVICO_REGISTAR);
     let mut st = conn
         .prepare("SELECT id, tipo, documento_id, recibo_id, submissao FROM envio WHERE estado = 'pendente' ORDER BY id LIMIT ?1")
@@ -1022,7 +1052,7 @@ pub fn preparar_envios(conn: &Connection, versao_programa: &str, limite: i64) ->
     for (envio_id, tipo, documento_id, recibo_id, anterior) in fila {
         let documento = match (tipo.as_str(), documento_id, recibo_id) {
             ("documento", Some(d), _) => json_documento(conn, d),
-            ("recibo", _, Some(r)) => json_recibo(conn, r),
+            ("recibo", _, Some(r)) => json_recibo(conn, r).and_then(|v| assinar_recibo(&ctx, v)),
             _ => Err("Envio sem documento.".to_string()),
         };
         // Um reenvio usa o mesmo submissionUUID. Grava-se antes de enviar, para resistir a um fecho do programa.
@@ -1612,10 +1642,10 @@ mod testes {
         assert_eq!(origem["lineNo"], 1);
         assert_eq!(origem["sourceDocumentID"]["OriginatingON"], "FT FT2026A/1");
         assert_eq!(origem["sourceDocumentID"]["documentDate"], Value::from(d));
-        assert_eq!(origem["creditAmount"], 10);
+        assert_eq!(origem["creditAmount"].as_f64(), Some(8.77));
         assert!(v["paymentReceipt"].get("paymentMethod").is_none());
-        assert_eq!(v["documentTotals"]["taxPayable"], 0);
-        assert_eq!(v["documentTotals"]["netTotal"], 10);
+        assert_eq!(v["documentTotals"]["taxPayable"].as_f64(), Some(1.23));
+        assert_eq!(v["documentTotals"]["netTotal"].as_f64(), Some(8.77));
         assert_eq!(v["documentTotals"]["grossTotal"], 10);
         assert!(json_recibo(&c, 9999).is_err());
     }
@@ -2041,6 +2071,11 @@ pub fn exigir_comunicacao_em_dia(c: &rusqlite::Connection) -> Result<(), String>
     if crate::modo::experiencia() {
         return Ok(());
     }
+    // Com a chave local não há nada que se possa comunicar à AGT.
+    if crate::emissao::chave_e_local(c)? {
+        return Ok(());
+    }
+    crate::emissao::limpar_series_locais(c)?;
     verificar_atraso(c)
 }
 
