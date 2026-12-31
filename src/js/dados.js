@@ -456,10 +456,23 @@ ligar('#f-con',async(d,f)=>{
 });
 
 // ---------------------------------------------------------------- impressão e PDF
+// QR da AGT: PNG de 350x350 px com o logótipo ao centro (img/logo-agt.png).
+const LOGO_AGT=new Image();LOGO_AGT.src='img/logo-agt.png';
 function svgQr(q){
-  const n=q.largura,m=q.modulos,quiet=4,t=n+quiet*2;let d='';
-  for(let y=0;y<n;y++){let x=0;while(x<n){if(m[y*n+x]==='1'){const s=x;while(x<n&&m[y*n+x]==='1')x++;d+=`M${s+quiet} ${y+quiet}h${x-s}v1h-${x-s}z`}else x++}}
-  return `<svg class="qr" viewBox="0 0 ${t} ${t}" role="img" aria-label="Código QR de validação da AGT" shape-rendering="crispEdges"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  const n=q.largura,m=q.modulos,quiet=4,lado=350,px=Math.floor(lado/(n+quiet*2)),ini=Math.floor((lado-n*px)/2);
+  const c=document.createElement('canvas');c.width=c.height=lado;
+  const g=c.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,lado,lado);
+  g.fillStyle='#000';
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(m[y*n+x]==='1')g.fillRect(ini+x*px,ini+y*px,px,px);
+  if(LOGO_AGT.complete&&LOGO_AGT.naturalWidth){
+    // cerca de 5% da imagem (a AGT exige menos de 20%), para o código continuar legível
+    const max=Math.round(n*px*0.22),f=max/Math.max(LOGO_AGT.naturalWidth,LOGO_AGT.naturalHeight);
+    const w=Math.round(LOGO_AGT.naturalWidth*f),h=Math.round(LOGO_AGT.naturalHeight*f),x=Math.round((lado-w)/2),y=Math.round((lado-h)/2);
+    g.fillStyle='#fff';g.fillRect(x-4,y-4,w+8,h+8);
+    g.drawImage(LOGO_AGT,x,y,w,h);
+  }
+  return `<img class="qr" src="${c.toDataURL('image/png')}" width="${lado}" height="${lado}" alt="Código QR de validação da AGT">`;
 }
 function blocoEntidade(e,rotulo){
   return `<div><h3>${rotulo}</h3><b>${esc(e.nome)}</b><br>NIF ${esc(e.nif)}${e.morada?'<br>'+esc(e.morada):''}${e.pais&&e.pais!=='AO'?'<br>País: '+esc(e.pais):''}${e.telefone?'<br>Tel. '+esc(e.telefone):''}${e.email?'<br>'+esc(e.email):''}</div>`;
