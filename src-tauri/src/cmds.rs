@@ -733,6 +733,7 @@ pub struct Serie {
     pub codigo: String,
     pub ano: i64,
     pub activa: bool,
+    pub contingencia: bool,
 }
 
 #[tauri::command]
@@ -741,9 +742,10 @@ pub fn listar_series(estado: State<'_, Guarda>) -> Result<Vec<Serie>, String> {
     let conn = exigir(&g, false)?;
     let mut st = conn
         .prepare(
-            "SELECT s.id, s.estabelecimento_id, e.nome, s.tipo_documento, s.codigo, s.ano, s.activa
+            "SELECT s.id, s.estabelecimento_id, e.nome, s.tipo_documento, s.codigo, s.ano, s.activa, s.contingencia
              FROM serie s JOIN estabelecimento e ON e.id = s.estabelecimento_id
-             ORDER BY s.ano DESC, e.id, s.tipo_documento, s.codigo",
+             ORDER BY s.ano DESC, e.id, s.tipo_documento,
+                 s.contingencia <> (SELECT count(*) FROM configuracao WHERE chave = 'contingencia' AND valor = '1'), s.codigo",
         )
         .map_err(es)?;
     let v = st
@@ -756,6 +758,7 @@ pub fn listar_series(estado: State<'_, Guarda>) -> Result<Vec<Serie>, String> {
                 codigo: r.get(4)?,
                 ano: r.get(5)?,
                 activa: r.get(6)?,
+                contingencia: r.get(7)?,
             })
         })
         .map_err(es)?
@@ -770,6 +773,8 @@ pub struct SerieIn {
     pub tipo_documento: String,
     pub codigo: String,
     pub ano: i64,
+    #[serde(default)]
+    pub contingencia: bool,
 }
 
 /// Regista uma série tal como foi atribuída pela AGT. A numeração só começa no passo 4.
@@ -792,8 +797,8 @@ pub fn registar_serie(estado: State<'_, Guarda>, dados: SerieIn) -> Result<(), S
     let g = bloquear(&estado)?;
     let conn = exigir(&g, true)?;
     conn.execute(
-        "INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (?1, ?2, ?3, ?4)",
-        params![dados.estabelecimento_id, tipo, codigo, dados.ano],
+        "INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano, contingencia) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![dados.estabelecimento_id, tipo, codigo, dados.ano, dados.contingencia],
     )
     .map_err(|e| erro_ou(e, "Esta série já está registada (ou o estabelecimento não existe)."))?;
     Ok(())
@@ -1196,6 +1201,11 @@ pub struct DocumentoIn {
     /// Obrigatória na factura-recibo.
     #[serde(default)]
     pub forma: Option<String>,
+    /// Retenção na fonte: "II" ou "IRT", com a taxa em pontos base (650 = 6,5%).
+    #[serde(default)]
+    pub retencao_tipo: Option<String>,
+    #[serde(default)]
+    pub retencao_bp: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -1299,6 +1309,11 @@ pub fn emitir_documento(estado: State<'_, Guarda>, dados: DocumentoIn) -> Result
             forma,
             corrige: dados.corrige.as_deref(),
             repasse: dados.repasse,
+            retencao: dados
+                .retencao_tipo
+                .as_deref()
+                .filter(|t| !t.is_empty())
+                .map(|t| (t, dados.retencao_bp.unwrap_or(0))),
         },
     )?;
     documentos::obter_resumo(conn, id)
@@ -2046,6 +2061,7 @@ pub fn solicitar_serie_agt(
     tipo_documento: String,
     ano: i64,
     numero_estabelecimento: String,
+    contingencia: Option<bool>,
 ) -> Result<agt::SerieCriada, String> {
     crate::modo::so_no_real()?;
     let _livre = agt::EmCurso::tentar()?;
@@ -2054,6 +2070,7 @@ pub fn solicitar_serie_agt(
         tipo: tipo_documento.trim().to_uppercase(),
         ano,
         numero_estabelecimento,
+        contingencia: contingencia.unwrap_or(false),
     };
     let (url, corpo, http) = {
         let g = bloquear(&estado)?;

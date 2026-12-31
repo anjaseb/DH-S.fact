@@ -138,6 +138,7 @@ struct DocGravar<'a> {
     /// Número do documento rejeitado pela AGT que este corrige.
     corrige: Option<&'a str>,
     repasse: bool,
+    retencao: Option<crate::retencao::Retencao>,
     linhas: Vec<LinhaGravar>,
 }
 
@@ -200,6 +201,7 @@ fn gravar(conn: &Connection, chave: &RsaPrivateKey, d: &DocGravar) -> Result<i64
     serie_do_ano(conn, d.serie_id, d.data_documento)?;
 
     crate::licenca::serie_deste_computador(conn, d.serie_id)?;
+    crate::contingencia::serie_permitida(conn, d.serie_id)?;
     let tx = conn.unchecked_transaction().map_err(es)?;
     let numero: i64 = tx
         .query_row(
@@ -262,6 +264,9 @@ fn gravar(conn: &Connection, chave: &RsaPrivateKey, d: &DocGravar) -> Result<i64
             ],
         )
         .map_err(es)?;
+    }
+    if let Some(r) = &d.retencao {
+        crate::retencao::gravar(&tx, id, r)?;
     }
     if let Some(forma) = d.forma {
         tx.execute("INSERT INTO venda_forma (documento_id, forma) VALUES (?1, ?2)", params![id, forma])
@@ -343,6 +348,8 @@ pub struct Operacao<'a> {
     pub forma: Option<&'a str>,
     pub corrige: Option<&'a str>,
     pub repasse: bool,
+    /// Retenção na fonte: (tipo, taxa em pontos base).
+    pub retencao: Option<(&'a str, i64)>,
 }
 
 fn resolver_operacao(conn: &Connection, o: &Operacao, data_documento: &str, est_id: i64) -> Result<(String, String), String> {
@@ -491,6 +498,13 @@ pub fn emitir_com_origem(
     }
 
     let (op_em, op_local) = resolver_operacao(conn, &operacao, data_documento, est_id)?;
+    let retencao = match operacao.retencao {
+        Some((tipo_ret, taxa_ret)) => {
+            let valores: Vec<(Option<i64>, i64)> = lin.iter().map(|x| (x.artigo_id, x.valor_linha_cent)).collect();
+            Some(crate::retencao::calcular(conn, tipo_ret, taxa_ret, &valores)?)
+        }
+        None => None,
+    };
 
     gravar(
         conn,
@@ -518,6 +532,7 @@ pub fn emitir_com_origem(
             forma: operacao.forma,
             corrige: operacao.corrige,
             repasse: operacao.repasse,
+            retencao,
             linhas: lin,
         },
     )
@@ -691,6 +706,8 @@ pub fn creditar(
         return Err("Indique a quantidade a devolver em pelo menos uma linha.".into());
     }
     let data = hoje(conn)?;
+    let valores: Vec<(Option<i64>, i64)> = linhas.iter().map(|x| (x.artigo_id, x.valor_linha_cent)).collect();
+    let retencao = crate::retencao::da_nota_credito(conn, documento_id, &valores)?;
 
     gravar(
         conn,
@@ -718,6 +735,7 @@ pub fn creditar(
             forma: None,
             corrige: None,
             repasse: false,
+            retencao,
             linhas,
         },
     )

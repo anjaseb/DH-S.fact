@@ -777,7 +777,21 @@ UPDATE artigo SET stock_milesimos = stock_milesimos + COALESCE((
     WHERE tipo = 'produto';
 ";
 
-pub const MIGRACOES: &[&str] = &[M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M14, M15, M16, M17, M18, M19, M20, M21, M22, M23, M24, M25, M26, M27, M28, M29, M30, M31, M32, M33, M34, M35, M36, M37, M38, M39];
+// Séries de contingência e retenção na fonte nas facturas (imutável, como o documento).
+const M40: &str = "
+ALTER TABLE serie ADD COLUMN contingencia INTEGER NOT NULL DEFAULT 0 CHECK (contingencia IN (0, 1));
+CREATE TABLE documento_retencao (
+    documento_id INTEGER PRIMARY KEY REFERENCES documento(id),
+    tipo TEXT NOT NULL CHECK (tipo IN ('II', 'IRT')),
+    taxa_bp INTEGER NOT NULL CHECK (taxa_bp > 0 AND taxa_bp < 10000),
+    base_cent INTEGER NOT NULL CHECK (base_cent > 0),
+    valor_cent INTEGER NOT NULL CHECK (valor_cent > 0 AND valor_cent <= base_cent)
+);
+CREATE TRIGGER documento_retencao_imutavel_upd BEFORE UPDATE ON documento_retencao BEGIN SELECT RAISE(ABORT, 'Um documento emitido não se altera.'); END;
+CREATE TRIGGER documento_retencao_imutavel_del BEFORE DELETE ON documento_retencao BEGIN SELECT RAISE(ABORT, 'Um documento emitido não se altera.'); END;
+";
+
+pub const MIGRACOES: &[&str] = &[M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11, M12, M13, M14, M15, M16, M17, M18, M19, M20, M21, M22, M23, M24, M25, M26, M27, M28, M29, M30, M31, M32, M33, M34, M35, M36, M37, M38, M39, M40];
 
 pub fn migrar(conn: &mut Connection) -> Result<(), String> {
     let actual: i64 = conn

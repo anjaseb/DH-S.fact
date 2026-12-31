@@ -234,6 +234,8 @@ struct Doc {
     jws: String,
     utilizador: Option<String>,
     substituido: bool,
+    retencao_tipo: Option<String>,
+    retencao: i64,
 }
 
 struct Lin {
@@ -292,7 +294,9 @@ const SQL_DOCS: &str = "SELECT d.id, d.tipo, d.documento_no, d.data_documento,
         (SELECT r.documento_no FROM documento r WHERE r.id = d.referencia_id),
         d.motivo, d.jws,
         (SELECT u.utilizador FROM utilizador u WHERE u.id = d.criado_por),
-        d.id IN (SELECT id FROM documento_substituido)
+        d.id IN (SELECT id FROM documento_substituido),
+        (SELECT t.tipo FROM documento_retencao t WHERE t.documento_id = d.id),
+        COALESCE((SELECT t.valor_cent FROM documento_retencao t WHERE t.documento_id = d.id), 0)
     FROM documento d
     WHERE d.data_documento >= ?1 AND d.data_documento <= ?2
     ORDER BY d.id";
@@ -354,6 +358,8 @@ fn carregar_docs(conn: &Connection, inicio: &str, fim: &str) -> Result<Vec<Doc>,
                 jws: r.get(15)?,
                 utilizador: r.get(16)?,
                 substituido: r.get(17)?,
+                retencao_tipo: r.get(18)?,
+                retencao: r.get(19)?,
             })
         })
         .map_err(es)?
@@ -510,6 +516,13 @@ fn escrever_factura(x: &mut Xml, d: &Doc, linhas: &[Lin]) {
     x.el("NetTotal", &dec2(d.liquido));
     x.el("GrossTotal", &dec2(d.total));
     x.fechar("DocumentTotals");
+    if let Some(t) = &d.retencao_tipo {
+        x.abrir("WithholdingTax");
+        x.el("WithholdingTaxType", t);
+        x.el("WithholdingTaxDescription", crate::retencao::descricao(t));
+        x.el("WithholdingTaxAmount", &dec2(d.retencao));
+        x.fechar("WithholdingTax");
+    }
     x.fechar("Invoice");
 }
 

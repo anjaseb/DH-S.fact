@@ -21,6 +21,28 @@ fn definir(c: &Connection, ligar: bool) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// Uma série de contingência só se usa com a contingência ligada. Com ela ligada, e havendo série de
+/// contingência activa do mesmo tipo, estabelecimento e ano, é essa que se usa.
+pub(crate) fn serie_permitida(c: &Connection, serie_id: i64) -> Result<(), String> {
+    let serie = c.query_row(
+        "SELECT s.contingencia, EXISTS (SELECT 1 FROM serie k WHERE k.contingencia = 1 AND k.activa = 1
+             AND k.estabelecimento_id = s.estabelecimento_id AND k.tipo_documento = s.tipo_documento AND k.ano = s.ano)
+         FROM serie s WHERE s.id = ?1",
+        params![serie_id],
+        |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?)),
+    );
+    // Série inexistente: quem emite dá a mensagem própria.
+    let Ok((de_contingencia, ha_contingencia)) = serie else { return Ok(()) };
+    let ligada = activa(c)?;
+    if de_contingencia && !ligada {
+        return Err("Esta é uma série de contingência: só se usa com o modo de contingência ligado.".into());
+    }
+    if !de_contingencia && ligada && ha_contingencia {
+        return Err("A contingência está ligada: escolha a série de contingência.".into());
+    }
+    Ok(())
+}
+
 /// Verdadeiro se o documento (ou recibo) saiu em contingência e a AGT ainda não o validou.
 pub(crate) fn pendente(c: &Connection, tipo: &str, id: i64) -> Result<bool, String> {
     c.query_row(

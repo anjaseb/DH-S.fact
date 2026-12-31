@@ -440,6 +440,13 @@ pub fn json_documento(conn: &Connection, id: i64) -> Result<Value, String> {
         cab.insert("rejectedDocumentNo".to_string(), Value::from(no));
     }
     cab.insert("lines".to_string(), Value::Array(linhas));
+    if let Some((tipo_ret, valor)) = crate::retencao::de(conn, id)? {
+        let mut w = Map::new();
+        w.insert("withholdingTaxType".to_string(), Value::from(tipo_ret.clone()));
+        w.insert("withholdingTaxDescription".to_string(), Value::from(crate::retencao::descricao(&tipo_ret)));
+        w.insert("withholdingTaxAmount".to_string(), num(valor));
+        cab.insert("withholdingTaxList".to_string(), Value::Array(vec![Value::Object(w)]));
+    }
     cab.insert("documentTotals".to_string(), Value::Object(totais));
     Ok(Value::Object(cab))
 }
@@ -1016,7 +1023,7 @@ impl ResumoEnvio {
     }
 }
 
-fn contexto_dados(conn: &Connection, versao_programa: &str) -> Result<(String, String, Value, String, RsaPrivateKey), String> {
+pub(crate) fn contexto_dados(conn: &Connection, versao_programa: &str) -> Result<(String, String, Value, String, RsaPrivateKey), String> {
     if let Some(primeiro) = problemas(conn, versao_programa)?.into_iter().next() {
         return Err(primeiro);
     }
@@ -1284,6 +1291,8 @@ pub struct PedidoSerie {
     pub ano: i64,
     /// Número do estabelecimento na AGT (`establishmentNumber`).
     pub numero_estabelecimento: String,
+    /// Série para o regime de contingência (`seriesContingencyIndicator` = "C").
+    pub contingencia: bool,
 }
 
 #[derive(Serialize, Debug)]
@@ -1315,7 +1324,10 @@ pub fn preparar_serie(conn: &Connection, versao_programa: &str, p: &PedidoSerie)
     }
     let (base, nif, software, agora, chave) = contexto_dados(conn, versao_programa)?;
     let ctx = Contexto { nif: &nif, software: &software, chave: &chave };
-    let pedido = montar_pedido_serie(&ctx, &agora, p.ano, &p.tipo, estab)?;
+    let mut pedido = montar_pedido_serie(&ctx, &agora, p.ano, &p.tipo, estab)?;
+    if p.contingencia {
+        pedido["seriesContingencyIndicator"] = Value::from("C");
+    }
     let corpo = serde_json::to_string(&pedido).map_err(|e| e.to_string())?;
     Ok((format!("{}/{}", base, SERVICO_SERIE), corpo))
 }
@@ -1337,8 +1349,8 @@ pub fn concluir_serie(conn: &Connection, p: &PedidoSerie, resultado: ResultadoSe
                 ));
             }
             conn.execute(
-                "INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (?1, ?2, ?3, ?4)",
-                params![p.estabelecimento_id, p.tipo, codigo, p.ano],
+                "INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano, contingencia) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![p.estabelecimento_id, p.tipo, codigo, p.ano, p.contingencia],
             )
             .map_err(|_| format!("A AGT criou a série {}, mas ela já está registada no DH s.fact (ou o estabelecimento não existe).", codigo))?;
             Ok(SerieCriada { codigo, tipo_documento: p.tipo.clone(), ano: p.ano, primeiro, ultimo })
@@ -1434,7 +1446,7 @@ mod testes {
     }
 
     fn pedido(tipo: &str, ano: i64) -> PedidoSerie {
-        PedidoSerie { estabelecimento_id: 1, tipo: tipo.to_string(), ano, numero_estabelecimento: "10".to_string() }
+        PedidoSerie { estabelecimento_id: 1, tipo: tipo.to_string(), ano, numero_estabelecimento: "10".to_string(), contingencia: false }
     }
 
     // ---- ligação e credenciais

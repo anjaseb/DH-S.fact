@@ -29,14 +29,16 @@ fn movimentos(conn: &rusqlite::Connection, todos: bool, utilizador: i64) -> Resu
             "SELECT time(t.momento), u.nome, t.descricao, t.valor_cent FROM (
                 SELECT momento, utilizador_id, descricao, valor_cent FROM movimento_caixa
                 UNION ALL
-                SELECT datetime(d.data_registo, 'localtime'), d.criado_por, 'Venda ' || d.documento_no, d.total_cent
+                SELECT datetime(d.data_registo, 'localtime'), d.criado_por, 'Venda ' || d.documento_no,
+                    d.total_cent - COALESCE((SELECT valor_cent FROM documento_retencao WHERE documento_id = d.id), 0)
                 FROM documento d JOIN venda_forma v ON v.documento_id = d.id
                 WHERE v.forma = 'Numerário'
                 AND NOT EXISTS (SELECT 1 FROM correccao c JOIN documento o ON o.documento_no = c.rejeitado_no
                     JOIN venda_forma f ON f.documento_id = o.id WHERE c.documento_id = d.id AND f.forma = 'Numerário')
                 UNION ALL
                 -- Dinheiro devolvido: sai da caixa de quem fez a venda, na data da nota de crédito.
-                SELECT datetime(n.data_registo, 'localtime'), COALESCE(n.criado_por, d.criado_por), 'Devolução ' || n.documento_no, -n.total_cent
+                SELECT datetime(n.data_registo, 'localtime'), COALESCE(n.criado_por, d.criado_por), 'Devolução ' || n.documento_no,
+                    -(n.total_cent - COALESCE((SELECT valor_cent FROM documento_retencao WHERE documento_id = n.id), 0))
                 FROM documento n JOIN documento d ON d.id = n.referencia_id JOIN venda_forma v ON v.documento_id = d.id
                 WHERE n.tipo = 'NC' AND v.forma = 'Numerário'
                 UNION ALL

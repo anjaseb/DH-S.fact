@@ -3,6 +3,8 @@
 
 mod actualizacao;
 mod agt;
+mod agt_consultas;
+mod retencao;
 mod armazens;
 mod contingencia;
 mod assinatura;
@@ -204,6 +206,8 @@ fn main() {
             cmds::actualizar_estados,
             cmds::solicitar_serie_agt,
             cmds::listar_series_agt,
+            agt_consultas::consultar_factura_agt,
+            agt_consultas::validar_documento_agt,
             cmds::obter_logo,
             licenca::estado_suspensao,
             cmds::guardar_logo,

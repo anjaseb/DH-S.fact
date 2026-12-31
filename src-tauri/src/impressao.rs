@@ -117,6 +117,8 @@ pub struct Folha {
     pub operacao_em: Option<String>,
     pub operacao_local: Option<String>,
     pub repasse: bool,
+    /// Retenção na fonte da factura (0 quando não há).
+    pub retencao_cent: i64,
 }
 
 fn ja_impresso(c: &Connection, tipo: &str, id: i64) -> Result<bool, String> {
@@ -362,6 +364,7 @@ pub fn folha_documento(conn: &Connection, id: i64, versao: &str) -> Result<Folha
         referencia,
         motivo,
         pagamento: None,
+        retencao_cent: crate::retencao::de(conn, id)?.map_or(0, |r| r.1),
         qr,
         software: software(conn, versao)?,
         codigo_hash: hash_do(conn, "documento", id)?,
@@ -431,6 +434,7 @@ pub fn folha_recibo(conn: &Connection, id: i64, versao: &str) -> Result<Folha, S
         total_cent: total,
         referencia: None,
         motivo: None,
+        retencao_cent: 0,
         pagamento: Some(PagamentoFolha { forma, referencia, itens, retido_cent, cativo_cent }),
         qr,
         software: software(conn, versao)?,

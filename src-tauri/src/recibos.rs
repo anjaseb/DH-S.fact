@@ -176,6 +176,7 @@ pub fn emitir_com_retencoes(
     if !s_activa || !e_activo {
         return Err("A série ou o estabelecimento está inactivo.".into());
     }
+    crate::contingencia::serie_permitida(conn, serie_id)?;
     if s_tipo != "RG" {
         return Err(format!("A série escolhida é do tipo {s_tipo}; os recibos usam séries do tipo RG."));
     }
