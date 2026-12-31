@@ -146,6 +146,17 @@ pub(crate) fn hoje(conn: &Connection) -> Result<String, String> {
     conn.query_row("SELECT date('now', '+1 hour')", [], |r| r.get(0)).map_err(es)
 }
 
+/// A série é anual (seriesYear na AGT): só aceita documentos datados desse ano.
+pub(crate) fn serie_do_ano(conn: &Connection, serie_id: i64, data_documento: &str) -> Result<(), String> {
+    let ano: i64 = conn
+        .query_row("SELECT ano FROM serie WHERE id = ?1", params![serie_id], |r| r.get(0))
+        .map_err(|_| "Série não encontrada. Registe-a em Definições.".to_string())?;
+    if !data_documento.starts_with(&format!("{ano}-")) {
+        return Err(format!("A série escolhida é de {ano} e o documento é de outro ano. Escolha ou peça uma série do ano do documento."));
+    }
+    Ok(())
+}
+
 /// Numera, assina e grava o documento e as linhas, tudo ou nada.
 fn gravar(conn: &Connection, chave: &RsaPrivateKey, d: &DocGravar) -> Result<i64, String> {
     if d.linhas.is_empty() {
@@ -185,6 +196,8 @@ fn gravar(conn: &Connection, chave: &RsaPrivateKey, d: &DocGravar) -> Result<i64
             return Err(format!("A data não pode ser anterior à do último documento desta série ({u})."));
         }
     }
+
+    serie_do_ano(conn, d.serie_id, d.data_documento)?;
 
     crate::licenca::serie_deste_computador(conn, d.serie_id)?;
     let tx = conn.unchecked_transaction().map_err(es)?;
@@ -839,10 +852,10 @@ pub(crate) mod testes {
         for sql in [
             "INSERT INTO empresa (id, nome, nif, morada) VALUES (1, 'Empresa Teste', '5003085775', 'Rua 1')",
             "INSERT INTO estabelecimento (nome, morada) VALUES ('Sede', 'Rua 1')",
-            "INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (1, 'FT', 'FT2026A', 2026)",
-            "INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (1, 'NC', 'NC2026A', 2026)",
-            "INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (1, 'FR', 'A', 2026)",
-            "INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (1, 'RG', 'RG2026A', 2026)",
+            "INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (1, 'FT', 'FT2026A', CAST(strftime('%Y', 'now', '+1 hour') AS INTEGER))",
+            "INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (1, 'NC', 'NC2026A', CAST(strftime('%Y', 'now', '+1 hour') AS INTEGER))",
+            "INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (1, 'FR', 'A', CAST(strftime('%Y', 'now', '+1 hour') AS INTEGER))",
+            "INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (1, 'RG', 'RG2026A', CAST(strftime('%Y', 'now', '+1 hour') AS INTEGER))",
             "INSERT INTO cliente (nome, nif) VALUES ('Cliente X', '5001234567')",
             "INSERT INTO artigo (codigo, descricao, tipo, unidade, preco_centimos, taxa_iva_bp, codigo_iva, tipo_operacao)
              VALUES ('LIMP', 'Limpeza mensal', 'servico', 'un', 38500050, 1400, 'NOR', 'SG')",
@@ -1056,7 +1069,7 @@ pub(crate) mod testes {
         let c = base(true);
         let serie = |t: &str| -> i64 { c.query_row("SELECT id FROM serie WHERE tipo_documento = ?1", [t], |r| r.get(0)).unwrap() };
         let linha = LinhaIn { artigo_id: 1, quantidade_milesimos: 2000, sufixo: None, desconto_bp: 1000 };
-        let ft = emitir(&c, None, "FT", serie("FT"), "2026-12-27", Some(1), &[linha]).unwrap();
+        let ft = emitir(&c, None, "FT", serie("FT"), &hoje(&c).unwrap(), Some(1), &[linha]).unwrap();
         let nc = creditar(&c, None, ft, serie("NC"), "Devolução", None).unwrap();
         let ler = |id: i64| -> (i64, i64) {
             c.query_row("SELECT preco_base_cent, desconto_cent FROM documento_linha WHERE documento_id = ?1",
@@ -1070,8 +1083,8 @@ pub(crate) mod testes {
         let c = base(true);
         let serie: i64 = c.query_row("SELECT id FROM serie WHERE tipo_documento = 'FT'", [], |r| r.get(0)).unwrap();
         let linha = LinhaIn { artigo_id: 1, quantidade_milesimos: 2000, sufixo: None, desconto_bp: 1000 };
-        let data = "2026-12-27";
-        let id = emitir(&c, None, "FT", serie, data, Some(1), &[linha]).unwrap();
+        let data = hoje(&c).unwrap();
+        let id = emitir(&c, None, "FT", serie, &data, Some(1), &[linha]).unwrap();
         let v: (i64, i64, i64, i64) = c
             .query_row(
                 "SELECT preco_base_cent, preco_unit_cent, valor_linha_cent, desconto_cent FROM documento_linha WHERE documento_id = ?1",

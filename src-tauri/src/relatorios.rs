@@ -437,7 +437,7 @@ mod testes {
     fn recebimentos_por_forma_e_facturas_recibo() {
         let c = base(true);
         cenario(&c);
-        c.execute("INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (1, 'FR', 'FR2026A', 2026)", []).unwrap();
+        c.execute("INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (1, 'FR', 'FR2026A', CAST(strftime('%Y', 'now', '+1 hour') AS INTEGER))", []).unwrap();
         let fr_serie: i64 = c.query_row("SELECT id FROM serie WHERE codigo = 'FR2026A'", [], |r| r.get(0)).unwrap();
         let d = hoje_t(&c);
         let fr = emitir(&c, None, "FR", fr_serie, &d, Some(1), &[l(1, 1000)]).unwrap();

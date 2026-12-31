@@ -883,7 +883,7 @@ mod testes {
     fn serie_de_outro_estabelecimento_e_recusada() {
         let c = base(true);
         c.execute("INSERT INTO estabelecimento (nome, morada) VALUES ('Escritório 2', 'Rua 2')", []).unwrap();
-        c.execute("INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (2, 'FT', 'FT2026B', 2026)", []).unwrap();
+        c.execute("INSERT INTO serie (estabelecimento_id, tipo_documento, codigo, ano) VALUES (2, 'FT', 'FT2026B', CAST(strftime('%Y', 'now', '+1 hour') AS INTEGER))", []).unwrap();
         let h = hoje_t(&c);
         let id = guardar(&c, &novo(&c, &h, 1)).unwrap();
         let p = a_facturar(&c).unwrap();
