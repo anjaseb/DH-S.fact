@@ -193,6 +193,7 @@
 <div class="grid">
 <div class="box"><h2>Fila de envio</h2><ul class="q" id="q-agt"></ul></div>
 <div class="stack">
+<div class="box"><h2>Consultas à AGT</h2><div class="acts"><button type="button" class="btn" id="agt-consultar">Consultar factura</button> <button type="button" class="btn" id="agt-validar">Confirmar ou rejeitar compra</button></div></div>
 <div class="box"><h2>Ligação à AGT</h2><p class="sub" id="agt-ligacao"></p><ul class="q" id="agt-problemas"></ul><p class="err mt" id="agt-err" hidden></p><p class="ok-msg mt" id="agt-ok" hidden></p></div>
 <div class="box"><h2>Ficheiro SAF-T (AO)</h2><p class="sub">Exporte o SAF-T de um mês ou do ano inteiro, para entregar ao contabilista ou à AGT. Só o administrador pode exportar.</p><p class="mt"><button class="btn" id="agt-saft">Exportar SAF-T</button></p>
 <p class="ok-msg mt" id="saft-ok" hidden></p><ul class="q" id="saft-avisos"></ul></div>
@@ -417,12 +418,32 @@
 <div class="acts"><button class="btn" type="submit">Fechar</button></div>
 </form></dialog>
 
+<dialog id="d-consultar"><form id="f-consultar" novalidate>
+<h2>Consultar factura na AGT</h2>
+<label>Número do documento<input name="documento_no" maxlength="60" autocomplete="off"></label>
+<pre class="resposta-agt" hidden style="white-space:pre-wrap;max-height:40vh;overflow:auto"></pre>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Fechar</button><button class="btn pri" type="submit">Consultar</button></div>
+</form></dialog>
+
+<dialog id="d-validar"><form id="f-validar" novalidate>
+<h2>Confirmar ou rejeitar compra</h2>
+<p class="sub">Para facturas em que a sua empresa é o adquirente.</p>
+<label>Número do documento<input name="documento_no" maxlength="60" autocomplete="off"></label>
+<label>Acção<select name="accao"><option value="C">Confirmar</option><option value="R">Rejeitar</option></select></label>
+<div class="cols2"><label>IVA dedutível (%)<input name="percentagem" inputmode="decimal" autocomplete="off"></label><label>Ou valor não dedutível (Kz)<input name="nao_dedutivel" inputmode="decimal" autocomplete="off"></label></div>
+<pre class="resposta-agt" hidden style="white-space:pre-wrap;max-height:40vh;overflow:auto"></pre>
+<p class="err" hidden></p>
+<div class="acts"><button type="button" class="btn" data-fechar>Fechar</button><button class="btn pri" type="submit">Enviar</button></div>
+</form></dialog>
+
 <dialog id="d-serie-agt"><form id="f-serie-agt" novalidate>
 <h2>Pedir série à AGT</h2>
 <p class="sub">A AGT cria a série e devolve o código; o DH s.fact regista-a. Não se pode apagar uma série pedida por engano, por isso confira os dados.</p>
 <label>Estabelecimento<select name="estabelecimento_id" id="sa-est"></select></label>
 <div class="cols2"><label>Tipo de documento<select name="tipo_documento"><option value="FT">FT · Factura</option><option value="FR">FR · Factura-recibo</option><option value="FA">FA · Factura de adiantamento</option><option value="NC">NC · Nota de crédito</option><option value="RG">RG · Recibo</option></select></label><label>Ano<input name="ano" inputmode="numeric" maxlength="4"></label></div>
 <label>Número do estabelecimento na AGT<input name="numero_estabelecimento" maxlength="50" autocomplete="off"></label>
+<label><input type="checkbox" name="contingencia"> Série de contingência</label>
 <p class="err" hidden></p>
 <div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Pedir à AGT</button></div>
 </form></dialog>
@@ -431,6 +452,7 @@
 <h2>Registar série</h2>
 <label>Estabelecimento<select name="estabelecimento_id" id="s-est"></select></label>
 <div class="cols3"><label>Tipo (2 ou 3 letras)<input name="tipo_documento" maxlength="3" placeholder="FT" required autocomplete="off"></label><label>Série<input name="codigo" maxlength="20" required autocomplete="off"></label><label>Ano<input name="ano" inputmode="numeric" maxlength="4" required autocomplete="off"></label></div>
+<label><input type="checkbox" name="contingencia"> Série de contingência</label>
 <p class="err" hidden></p>
 <div class="acts"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn pri" type="submit">Registar</button></div>
 </form></dialog>
@@ -457,6 +479,7 @@
 <h2>Emitir documento</h2>
 <p id="em-resumo" class="sub"></p>
 <label id="em-forma" hidden>Forma de pagamento<select name="forma"><option>Numerário</option><option>Transferência bancária</option><option>Multicaixa/TPA</option><option>Cheque</option><option>Outro</option></select></label>
+<div class="cols2" id="em-ret"><label>Retenção na fonte<select name="retencao_tipo"><option value="">Sem retenção</option><option value="II">Imposto Industrial (II)</option><option value="IRT">IRT</option></select></label><label>Taxa (%)<input name="retencao_pct" inputmode="decimal" maxlength="5" value="6,5" autocomplete="off"></label></div>
 <p class="sub">Depois de emitido, o documento é assinado e não pode ser editado nem apagado.</p>
 <p class="err" hidden></p>
 <div class="acts"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn pri" type="submit">Emitir</button></div>
@@ -588,4 +611,4 @@
 <dialog id="d-apar"><form method="dialog"><h2>Aparelhos ligados a este PC</h2><div id="apar-lista"></div><div id="apar-qr"></div><p id="apar-nota" aria-live="polite"></p><div class="acts"><button class="btn" value="fechar">Fechar</button><button class="btn pri" type="button" id="apar-novo">Adicionar dispositivo</button></div></form></dialog>
 <dialog id="d-val"><form method="dialog"><h2>Validade dos produtos</h2><div data-admin><label>Artigo<select id="val-art"></select></label><label>Vence em<input type="date" id="val-data"></label><button class="btn pri" type="button" id="val-juntar">Juntar</button></div><div id="val-lista"></div><p id="val-nota" aria-live="polite"></p><div class="acts"><button class="btn">Fechar</button></div></form></dialog>
 <dialog id="d-arm"><form method="dialog"><h2>Armazéns</h2><div data-admin><label>Novo armazém<input id="arm-nome" maxlength="40" autocomplete="off"></label><button class="btn" type="button" id="arm-criar">Criar</button><h3>Transferir</h3><label>Produto<select id="arm-art"></select></label><label>De<select id="arm-de"></select></label><label>Para<select id="arm-para"></select></label><label>Quantidade<input id="arm-qtd" inputmode="decimal"></label><button class="btn pri" type="button" id="arm-transferir">Transferir</button></div><p id="arm-nota" aria-live="polite"></p><table><thead><tr><th>Produto</th><th>Local</th><th class="r">Quantidade</th></tr></thead><tbody id="arm-lista"></tbody></table><div class="acts"><button class="btn">Fechar</button></div></form></dialog>
-<script src="js/dominio.js"></script><script src="js/app.js"></script><script src="js/utilizadores.js"></script><script src="js/extenso.js"></script><script src="js/series-em-falta.js"></script><script src="js/talao.js"></script><script src="js/barras.js"></script><script src="js/proforma.js"></script><script src="js/produtor.js"></script><script src="js/dados.js"></script><script src="js/inicio.js"></script><script src="js/relatorios.js"></script><script src="js/excel.js"></script><script src="js/fornecedores.js"></script><script src="js/compras.js"></script><script src="js/importar.js"></script><script src="js/caixa.js"></script><script src="js/contas.js"></script><script src="js/lucro.js"></script><script src="js/guia.js"></script><script src="js/devolucao.js"></script><script src="js/agt.js"></script><script src="js/marca.js"></script><script src="js/online.js"></script><script src="js/sistema.js"></script><script src="js/aparelhos.js"></script><script src="js/validades.js"></script><script src="js/armazens.js"></script><script src="js/contingencia.js"></script><script src="js/estorno.js"></script><script src="js/modo.js"></script><script src="js/planos.js"></script></body></html>
+<script src="js/dominio.js"></script><script src="js/app.js"></script><script src="js/utilizadores.js"></script><script src="js/extenso.js"></script><script src="js/series-em-falta.js"></script><script src="js/talao.js"></script><script src="js/barras.js"></script><script src="js/proforma.js"></script><script src="js/produtor.js"></script><script src="js/dados.js"></script><script src="js/inicio.js"></script><script src="js/relatorios.js"></script><script src="js/excel.js"></script><script src="js/fornecedores.js"></script><script src="js/compras.js"></script><script src="js/importar.js"></script><script src="js/caixa.js"></script><script src="js/contas.js"></script><script src="js/lucro.js"></script><script src="js/guia.js"></script><script src="js/devolucao.js"></script><script src="js/agt.js"></script><script src="js/agt-consultas.js"></script><script src="js/marca.js"></script><script src="js/online.js"></script><script src="js/sistema.js"></script><script src="js/aparelhos.js"></script><script src="js/validades.js"></script><script src="js/armazens.js"></script><script src="js/contingencia.js"></script><script src="js/estorno.js"></script><script src="js/modo.js"></script><script src="js/planos.js"></script></body></html>
