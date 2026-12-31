@@ -484,29 +484,38 @@ function htmlOperacao(f){
 }
 function htmlFolha(f){
   const emitido=new Date(f.data_registo).toLocaleString('pt-PT',{timeZone:'Africa/Luanda',dateStyle:'short',timeStyle:'medium'});
-  const sw=f.software;
-  let h=`<div class="cab"><div class="emp"><div class="lg">${logoHtml(f.logo)}</div><div><h1>${esc(f.empresa.nome)}</h1>NIF ${esc(f.empresa.nif)}${f.empresa.morada?'<br>'+esc(f.empresa.morada):''}${f.empresa.telefone?'<br>Tel. '+esc(f.empresa.telefone):''}${f.empresa.email?' · '+esc(f.empresa.email):''}</div></div><div class="tipo"><b>${esc(f.titulo)}</b>${via(f)}<br>${esc(f.documento_no)}<br>Data: ${esc(dataPT(f.data_documento))}<br>Emitido em ${esc(emitido)}</div></div>`;
-  h+=(f.contingencia?'<p class="aviso c"><b>Emitido em contingência, pendente de autorização</b></p>':'');
+  const sw=f.software,e=f.empresa,c=f.cliente,p=f.pagamento,ret=f.retencao_cent||0;
+  const campo=(r,v)=>`<div><small>${r}</small><b>${v}</b></div>`;
+  const tot=(r,v)=>`<div class="lt"><span>${r}</span><span>${v}</span></div>`;
+  const ext=(r,v)=>`<div class="ext"><small>${r}</small>${extensoKz(v)}</div>`;
+  const destaque=(r,v)=>`<div class="pagar"><span>${r}</span><span>${kzc(v)}</span></div>`;
+  let h=`<div class="m2"><div class="cab"><div class="emp"><div class="lg">${logoHtml(f.logo)}</div><div><h1>${esc(e.nome)}</h1>NIF ${esc(e.nif)}${[e.morada,e.telefone&&'Tel. '+e.telefone,e.email].filter(Boolean).map(x=>'<br>'+esc(x)).join('')}</div></div><div class="tipo"><b>${esc(f.titulo)}</b><strong>${esc(f.documento_no)}</strong><span>${via(f)}</span></div></div>`;
+  if(f.contingencia)h+='<p class="aviso"><b>Emitido em contingência, pendente de autorização</b></p>';
   if(!sw.certificado)h+='<p class="aviso">DOCUMENTO SEM VALOR FISCAL: o DH s.fact ainda não foi validado pela AGT.</p>';
-  h+=`<div class="par">${blocoEntidade(f.cliente,'Cliente')}<div><h3>Local de emissão</h3>${esc(f.estabelecimento||'')}${htmlOperacao(f)}${f.referencia?`<h3 class="mt8">${f.anulacao?'Anulação':'Rectificação'} do documento</h3>`+esc(f.referencia)+(f.motivo?'<br>Motivo: '+esc(f.motivo):''):''}</div></div>`;
+  h+=`<div class="datas">${campo('Data de emissão',esc(dataPT(f.data_documento)))}${campo('Emitido em',esc(emitido))}${f.operacao_em?campo(f.tipo==='FA'?'Pagamento antecipado':'Entrega ou prestação',esc(dataPT(f.operacao_em.slice(0,10)))+' às '+esc(f.operacao_em.slice(11))):''}</div>`;
+  h+=`<div class="partes"><div class="cli"><small>Cliente</small><b>${esc(c.nome)}</b>NIF ${esc(c.nif)}${c.morada?'<br>'+esc(c.morada):''}${c.pais&&c.pais!=='AO'?'<br>País: '+esc(c.pais):''}${c.telefone?'<br>Tel. '+esc(c.telefone):''}${c.email?'<br>'+esc(c.email):''}</div><div><small>Estabelecimento</small>${esc(f.estabelecimento||'')}${f.operacao_local?'<small>Local da operação</small>'+esc(f.operacao_local):''}${f.referencia?`<small>${f.anulacao?'Anulação':'Rectificação'} do documento</small>${esc(f.referencia)}${f.motivo?'<br>Motivo: '+esc(f.motivo):''}`:''}</div></div>`;
+  let esq='',dir='';
   if(f.linhas.length){
-    h+='<table><thead><tr><th>Código</th><th>Descrição</th><th class="r">Qtd.</th><th>Un.</th><th class="r">Preço unit.</th><th class="r">IVA</th><th class="r">Total s/ IVA</th></tr></thead><tbody>'+f.linhas.map(l=>`<tr><td>${esc(l.codigo)}</td><td>${esc(l.descricao)}<br><small>Preço unit.: ${extensoKz(l.preco_unit_cent)}</small></td><td class="r">${fmtQtd(l.quantidade_milesimos)}</td><td>${esc(l.unidade)}</td><td class="r">${kzc(l.preco_unit_cent)}</td><td class="r">${l.taxa_iva_bp===0?'Isento':pct(l.taxa_iva_bp)}</td><td class="r">${kzc(l.valor_linha_cent)}</td></tr>`).join('')+'</tbody></table>';
-    h+='<table><thead><tr><th>Resumo do IVA</th><th>Motivo de isenção</th><th class="r">Incidência</th><th class="r">IVA</th></tr></thead><tbody>'+f.impostos.map(i=>`<tr><td>${i.taxa_iva_bp===0?'Isento':pct(i.taxa_iva_bp)} (${esc(i.codigo_iva)})</td><td>${i.codigo_isencao?esc(i.codigo_isencao)+(i.motivo_isencao?' · '+esc(i.motivo_isencao):''):'—'}</td><td class="r">${kzc(i.incidencia_cent)}</td><td class="r">${kzc(i.iva_cent)}</td></tr>`).join('')+'</tbody></table>';
-    h+=`<div class="tot"><span>Total sem IVA: ${kzc(f.total_sem_iva_cent)}</span><span>IVA: ${kzc(f.total_iva_cent)}</span><span>Total: ${kzc(f.total_cent)}</span></div>`;
-    if(f.retencao_cent)h+=`<div class="tot"><span>Retenção na fonte: ${kzc(f.retencao_cent)}</span><span>A pagar: ${kzc(f.total_cent-f.retencao_cent)}</span></div>`;
+    h+='<table><thead><tr><th>Código</th><th>Descrição</th><th class="r">Qtd.</th><th>Un.</th><th class="r">Preço unit.</th><th class="r">IVA</th><th class="r">Total s/ IVA</th></tr></thead><tbody>'+f.linhas.map(l=>`<tr><td>${esc(l.codigo)}</td><td>${esc(l.descricao)}<small>Preço unitário: ${extensoKz(l.preco_unit_cent)}</small></td><td class="r">${fmtQtd(l.quantidade_milesimos)}</td><td>${esc(l.unidade)}</td><td class="r">${kzc(l.preco_unit_cent)}</td><td class="r">${l.taxa_iva_bp===0?'Isento':pct(l.taxa_iva_bp)}</td><td class="r">${kzc(l.valor_linha_cent)}</td></tr>`).join('')+'</tbody></table>';
+    const isen=f.impostos.some(i=>i.codigo_isencao);
+    esq+=`<table><thead><tr><th>Taxa de IVA</th>${isen?'<th>Motivo de isenção</th>':''}<th class="r">Incidência</th><th class="r">Imposto</th></tr></thead><tbody>${f.impostos.map(i=>`<tr><td>${i.taxa_iva_bp===0?'Isento':pct(i.taxa_iva_bp)} (${esc(i.codigo_iva)})</td>${isen?`<td>${i.codigo_isencao?esc(i.codigo_isencao)+(i.motivo_isencao?' · '+esc(i.motivo_isencao):''):'—'}</td>`:''}<td class="r">${kzc(i.incidencia_cent)}</td><td class="r">${kzc(i.iva_cent)}</td></tr>`).join('')}</tbody></table>`;
+    dir+=tot('Total sem IVA',kzc(f.total_sem_iva_cent))+tot('IVA',kzc(f.total_iva_cent))+tot('Total do documento',kzc(f.total_cent))+(ret?tot('Retenção na fonte',kzc(ret)):'')+destaque('A pagar',f.total_cent-ret);
   }
-  if(f.pagamento){
-    const p=f.pagamento;
-    h+=`<p class="nota">Forma de pagamento: <b>${esc(p.forma)}</b>${p.referencia?' · Referência: '+esc(p.referencia):''}</p><table><thead><tr><th>Documento regularizado</th><th class="r">Valor liquidado</th></tr></thead><tbody>${p.itens.map(i=>`<tr><td>${esc(i.documento_no)}</td><td class="r">${kzc(i.valor_cent)}</td></tr>`).join('')}</tbody></table><div class="tot"><span>Total recebido: ${kzc(f.total_cent)}</span></div>`;
+  if(p){
+    h+=`<p class="nota">Forma de pagamento: <b>${esc(p.forma)}</b>${p.referencia?' · Referência: '+esc(p.referencia):''}</p><table><thead><tr><th>Documento regularizado</th><th class="r">Valor liquidado</th></tr></thead><tbody>${p.itens.map(i=>`<tr><td>${esc(i.documento_no)}</td><td class="r">${kzc(i.valor_cent)}</td></tr>`).join('')}</tbody></table>`;
+    if(!f.linhas.length){
+      const r=(p.retido_cent||0),cat=(p.cativo_cent||0);
+      if(r||cat)dir+=tot('Total liquidado',kzc(f.total_cent))+tot('Retenção na fonte',kzc(r))+tot('IVA cativo',kzc(cat));
+      dir+=destaque('Total recebido',f.total_cent-r-cat);
+    }
   }
-  if(f.pagamento&&(f.pagamento.retido_cent||f.pagamento.cativo_cent)){
-    const p=f.pagamento;
-    h+=`<p class="nota">Total liquidado: ${kzc(f.total_cent)} · Retenção na fonte: ${kzc(p.retido_cent)} · IVA cativo: ${kzc(p.cativo_cent)} · <b>Recebido: ${kzc(f.total_cent-p.retido_cent-p.cativo_cent)}</b></p>`;
-  }
+  esq+=ext('Total por extenso',f.total_cent);
+  if(ret&&f.linhas.length)esq+=ext('A pagar, por extenso',f.total_cent-ret);
+  dir+=linhasTroco(f).map(([a,b])=>tot(a,b)).join('');
+  h+=`<div class="fecho"><div>${esq}</div><div>${dir}</div></div>`;
   if(f.repasse)h+='<p class="nota"><strong>Repasse de Despesas</strong></p>';
-  h+=`<p class="nota">Total por extenso: ${extensoKz(f.total_cent)}</p>`;
-  h+=linhasTroco(f).map(([a,b])=>`<div class="tot"><span>${a}: ${b}</span></div>`).join('');
-  h+=`<div class="rodape"><div>Software de facturação: ${esc(sw.nome)} ${esc(sw.versao)}${sw.certificado?' · Certificação AGT n.º '+esc(sw.certificado):''}${f.codigo_hash?'<br>Código hash: <b>'+esc(f.codigo_hash)+'</b>':''}<br>Valide este documento lendo o código QR ou em quiosqueagt.minfin.gov.ao.</div>${svgQr(f.qr)}</div>`;
+  const prog=sw.certificado?`Processado por programa validado n.º ${esc(sw.certificado)}: ${esc(sw.nome)} ${esc(sw.versao)}`:`Processado por ${esc(sw.nome)} ${esc(sw.versao)} (por certificar)`;
+  h+=`<div class="rodape">${svgQr(f.qr)}<div>${f.codigo_hash?'Código hash: <b>'+esc(f.codigo_hash)+'</b><br>':''}${prog}<br>Valide este documento lendo o código QR ou em quiosqueagt.minfin.gov.ao.</div></div></div>`;
   return h;
 }
 async function abrirFolha(cmd,id){
