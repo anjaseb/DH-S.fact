@@ -67,6 +67,9 @@ pub fn iniciar_recepcao(app: tauri::AppHandle) {
                 let estado = app.state::<Guarda>();
                 let g = bloquear(&estado)?;
                 let c = g.conn.as_ref().ok_or("Base de dados indisponível.")?;
+                if pedido["accao"].as_str() == Some("artigos") {
+                    return artigos_para(c, pedido["token"].as_str().unwrap_or(""));
+                }
                 receber(c, pedido["token"].as_str().unwrap_or(""), pedido["produto"].as_str().unwrap_or(""))?;
                 Ok(json!({ "ok": true }))
             });
@@ -230,6 +233,73 @@ pub fn criar_convite(app: tauri::AppHandle, estado: State<'_, Guarda>) -> Result
     Ok(qr)
 }
 
+/// Um pedido cifrado ao PC principal: envia uma linha JSON e lê a resposta.
+fn falar(ip: &str, porta: &str, cert: &str, pedido: Value) -> Result<Value, String> {
+    let endereco: std::net::SocketAddr = format!("{ip}:{porta}").parse().map_err(|_| "Endereço inválido no convite.".to_string())?;
+    let fornecedor = rustls::crypto::ring::default_provider();
+    let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(fornecedor.clone()))
+        .with_safe_default_protocol_versions()
+        .map_err(txt)?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(Impressao(cert.to_lowercase(), fornecedor)))
+        .with_no_client_auth();
+    let servidor = rustls::pki_types::ServerName::try_from("dh-sfact.local").map_err(txt)?;
+    let tcp = std::net::TcpStream::connect_timeout(&endereco, Duration::from_secs(5))
+        .map_err(|_| "Não foi possível chegar ao PC principal. Veja a rede e a firewall.".to_string())?;
+    let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = tcp.set_write_timeout(Some(Duration::from_secs(5)));
+    let mut f = rustls::StreamOwned::new(rustls::ClientConnection::new(Arc::new(cfg), servidor).map_err(txt)?, tcp);
+    writeln!(f, "{}", pedido).map_err(txt)?;
+    let mut linha = String::new();
+    BufReader::new(f.take(4_000_000)).read_line(&mut linha).map_err(txt)?;
+    let resposta: Value = serde_json::from_str(&linha).map_err(|_| "Resposta inválida do PC principal.".to_string())?;
+    Ok(resposta)
+}
+
+/// Artigos, preços e stock (sem custos), só para um aparelho autorizado.
+fn artigos_para(c: &Connection, token: &str) -> Result<Value, String> {
+    let ok: bool = c
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM dispositivo WHERE token_resumo = ?1 AND bloqueado = 0)",
+            params![hex(&Sha256::digest(token.as_bytes()))],
+            |r| r.get(0),
+        )
+        .map_err(txt)?;
+    if !ok {
+        return Err("Aparelho não autorizado.".into());
+    }
+    let mut q = c
+        .prepare("SELECT codigo, descricao, preco_centimos, stock_milesimos, tipo FROM artigo WHERE activo = 1 ORDER BY codigo LIMIT 5000")
+        .map_err(txt)?;
+    let v = q
+        .query_map([], |r| {
+            Ok(json!({ "codigo": r.get::<_, String>(0)?, "descricao": r.get::<_, String>(1)?, "preco": r.get::<_, i64>(2)?, "stock": r.get::<_, i64>(3)?, "tipo": r.get::<_, String>(4)? }))
+        })
+        .map_err(txt)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(txt)?;
+    Ok(json!({ "artigos": v }))
+}
+
+/// No segundo PC: lê os artigos do principal, sem gravar nada.
+#[tauri::command]
+pub async fn artigos_principal(estado: State<'_, Guarda>) -> Result<Value, String> {
+    let (ip, cert, token) = {
+        let g = bloquear(&estado)?;
+        let c = exigir(&g, false)?;
+        let ler = |k: &str| -> Result<String, String> {
+            c.query_row("SELECT valor FROM configuracao WHERE chave = ?1", params![k], |r| r.get(0))
+                .map_err(|_| "Este PC ainda não está ligado a um principal.".to_string())
+        };
+        (ler("principal_ip")?, ler("principal_cert")?, ler("principal_token")?)
+    };
+    let r = falar(&ip, &PORTA_ENVIO.to_string(), &cert, json!({ "accao": "artigos", "token": token }))?;
+    match r["erro"].as_str() {
+        Some(e) => Err(e.to_string()),
+        None => Ok(r["artigos"].clone()),
+    }
+}
+
 /// O mesmo convite do QR, em texto, para um segundo PC (que não lê QR).
 static TEXTO: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
@@ -281,24 +351,7 @@ pub async fn ligar_principal(estado: State<'_, Guarda>, convite: String, nome: S
     if p.len() != 4 || p[3].len() != 16 {
         return Err("Convite incompleto. Copie o texto todo.".into());
     }
-    let endereco: std::net::SocketAddr = format!("{}:{}", p[0], p[1]).parse().map_err(|_| "Endereço inválido no convite.".to_string())?;
-    let fornecedor = rustls::crypto::ring::default_provider();
-    let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(fornecedor.clone()))
-        .with_safe_default_protocol_versions()
-        .map_err(txt)?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(Impressao(p[3].to_lowercase(), fornecedor)))
-        .with_no_client_auth();
-    let servidor = rustls::pki_types::ServerName::try_from("dh-sfact.local").map_err(txt)?;
-    let tcp = std::net::TcpStream::connect_timeout(&endereco, Duration::from_secs(5))
-        .map_err(|_| "Não foi possível chegar ao PC principal. Veja a rede e a firewall.".to_string())?;
-    let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = tcp.set_write_timeout(Some(Duration::from_secs(5)));
-    let mut f = rustls::StreamOwned::new(rustls::ClientConnection::new(Arc::new(cfg), servidor).map_err(txt)?, tcp);
-    writeln!(f, "{}", json!({ "codigo": p[2], "nome": nome })).map_err(txt)?;
-    let mut linha = String::new();
-    BufReader::new(f.take(1024)).read_line(&mut linha).map_err(txt)?;
-    let resposta: Value = serde_json::from_str(&linha).map_err(|_| "Resposta inválida do PC principal.".to_string())?;
+    let resposta = falar(p[0], p[1], p[3], json!({ "codigo": p[2], "nome": nome }))?;
     let token = resposta["token"].as_str().ok_or_else(|| resposta["erro"].as_str().unwrap_or("Ligação recusada.").to_string())?;
     let g = bloquear(&estado)?;
     let c = exigir(&g, true)?;
