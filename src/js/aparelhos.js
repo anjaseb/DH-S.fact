@@ -13,7 +13,7 @@ async function listarAparelhos(){
   }):[Object.assign(document.createElement('p'),{textContent:'Ainda não há aparelhos ligados.'})]));
   return lista.length;
 }
-function limparConvite(){clearInterval(relogioConvite);relogioConvite=null;$('#apar-qr').replaceChildren();$('#apar-nota').textContent=''}
+function limparConvite(){$('#apar-texto').textContent='';clearInterval(relogioConvite);relogioConvite=null;$('#apar-qr').replaceChildren();$('#apar-nota').textContent=''}
 async function abrirAparelhos(){
   try{limparConvite();await listarAparelhos();$('#d-apar').showModal()}catch(x){aviso(msg(x))}
 }
@@ -33,6 +33,7 @@ $('#apar-novo').addEventListener('click',async()=>{
     $('#apar-qr').replaceChildren(desenharQr(await inv('criar_convite')));
     const fim=Date.now()+300000;
     $('#apar-nota').textContent='Leia este código com o outro aparelho, na mesma rede. Válido por 5 minutos.';
+    $('#apar-texto').textContent='Para outro PC, escreva nele: '+await inv('convite_texto');
     relogioConvite=setInterval(async()=>{
       try{
         if(await listarAparelhos()>antes){limparConvite();$('#apar-nota').textContent='Aparelho ligado.'}
@@ -54,3 +55,10 @@ setInterval(async()=>{
   catch(x){}
   aReceber=false;
 },700);
+
+// No segundo PC: ligar ao principal.
+$('#pc-ligar').addEventListener('click',async()=>{
+  const m=$('#pc-nota');m.textContent='A ligar…';
+  try{await inv('ligar_principal',{convite:$('#pc-convite').value,nome:$('#pc-nome').value});m.textContent='Ligado ao PC principal.'}
+  catch(x){m.textContent=msg(x)}
+});
