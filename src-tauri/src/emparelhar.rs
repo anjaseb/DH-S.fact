@@ -276,11 +276,11 @@ fn autorizado(c: &Connection, token: &str) -> Result<(), String> {
 fn artigos_para(c: &Connection, token: &str) -> Result<Value, String> {
     autorizado(c, token)?;
     let mut q = c
-        .prepare("SELECT codigo, descricao, preco_centimos, stock_milesimos, tipo FROM artigo WHERE activo = 1 ORDER BY codigo LIMIT 5000")
+        .prepare("SELECT codigo, descricao, preco_centimos, stock_milesimos, tipo, taxa_iva_bp FROM artigo WHERE activo = 1 ORDER BY codigo LIMIT 5000")
         .map_err(txt)?;
     let v = q
         .query_map([], |r| {
-            Ok(json!({ "codigo": r.get::<_, String>(0)?, "descricao": r.get::<_, String>(1)?, "preco": r.get::<_, i64>(2)?, "stock": r.get::<_, i64>(3)?, "tipo": r.get::<_, String>(4)? }))
+            Ok(json!({ "codigo": r.get::<_, String>(0)?, "descricao": r.get::<_, String>(1)?, "preco": r.get::<_, i64>(2)?, "stock": r.get::<_, i64>(3)?, "tipo": r.get::<_, String>(4)?, "iva": r.get::<_, i64>(5)? }))
         })
         .map_err(txt)?
         .collect::<Result<Vec<_>, _>>()

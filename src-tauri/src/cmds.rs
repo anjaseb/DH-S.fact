@@ -1273,7 +1273,7 @@ pub(crate) fn venda_remota(estado: &Guarda, p: &Value) -> Result<Value, String> 
             .optional()
             .map_err(es)?;
         if let Some(j) = feita {
-            return serde_json::from_str(&j).map_err(es);
+            return Ok(com_talao(conn, serde_json::from_str(&j).map_err(es)?));
         }
         if let Some(seg) = bloqueio_restante(conn, &u)? {
             return Err(format!("Demasiadas tentativas. Aguarde {seg} segundos."));
@@ -1325,12 +1325,27 @@ pub(crate) fn venda_remota(estado: &Guarda, p: &Value) -> Result<Value, String> 
     let emitido = emitir_no(&g, dados);
     g.sessao = anterior;
     let d = emitido?;
-    let r = serde_json::json!({ "documento_no": d.documento_no, "total_cent": d.total_cent });
+    let r = serde_json::json!({ "documento_no": d.documento_no, "total_cent": d.total_cent, "id": d.id });
     if let Some(conn) = g.conn.as_ref() {
         // A factura já existe: uma falha aqui não pode transformar a venda em erro.
         let _ = conn.execute("INSERT OR IGNORE INTO configuracao (chave, valor) VALUES (?1, ?2)", params![chave, r.to_string()]);
+        return Ok(com_talao(conn, r));
     }
     Ok(r)
+}
+
+/// Junta os dados do talão para o segundo PC imprimir. Se falhar, a venda segue sem talão.
+fn com_talao(conn: &Connection, mut r: Value) -> Value {
+    let Some(id) = r["id"].as_i64() else { return r };
+    let folha = impressao::folha_documento(conn, id, env!("CARGO_PKG_VERSION"))
+        .ok()
+        .and_then(|f| serde_json::to_value(f).ok());
+    if let Some(mut f) = folha {
+        // Fica registado como impresso: uma nova impressão no principal sai como 2.ª via.
+        f["reimpressao"] = Value::Bool(impressao::registar_impressao(conn, "documento", id).unwrap_or(true));
+        r["folha"] = f;
+    }
+    r
 }
 
 fn emitir_no(g: &Estado, dados: DocumentoIn) -> Result<DocumentoResumo, String> {
