@@ -336,14 +336,17 @@
 </form>
 <form class="box f" id="f-agt" novalidate>
 <h2>Ligação à AGT</h2>
-<p class="sub">Ligação ao serviço de facturação electrónica da AGT, com os endereços oficiais de homologação e de produção, as credenciais e a assinatura do software. O DH s.fact só envia depois de tudo preenchido. Só o administrador altera.</p>
+<p class="sub">Envio das facturas à AGT. Só o administrador altera.</p>
 <div class="cols2"><label>Ambiente<select name="ambiente"><option value="homologacao">Homologação (testes)</option><option value="producao">Produção</option></select></label><label>Envio automático<select name="automatico"><option value="0">Não, só quando eu carregar em Enviar</option><option value="1">Sim, de poucos em poucos minutos</option></select></label></div>
+<!-- Dados do produtor: não se mostram ao cliente. -->
+<div style="display:none">
 <label>Endereço base<input name="url" maxlength="300" autocomplete="off" placeholder="https://..."></label>
 <div class="cols2"><label>Utilizador da AGT<input name="utilizador" maxlength="100" autocomplete="off"></label><label>Senha da AGT<input name="senha" type="password" maxlength="200" autocomplete="new-password"></label></div>
 <p class="sub">O utilizador e a senha são pedidos à AGT pelo produtor do software (produtores.dfe.dcrr.agt@minfin.gov.ao). Ficam guardados na base de dados cifrada. Deixe a senha em branco para manter a que está guardada.</p>
 <p class="sub" id="agt-soft-info"></p>
+</div>
 <p class="err" hidden></p><p class="ok-msg" hidden></p>
-<div class="acts"><button class="btn" type="button" id="agt-soft-abrir">Importar assinatura do software</button><button class="btn pri" type="submit" id="agt-guardar">Guardar</button></div>
+<div class="acts"><button class="btn" type="button" id="agt-soft-abrir" style="display:none">Importar assinatura do software</button><button class="btn pri" type="submit" id="agt-guardar">Guardar</button></div>
 </form>
 <div class="box f"><h2>Segurança</h2>
 <label>Versão do programa<input id="ver" readonly></label>
