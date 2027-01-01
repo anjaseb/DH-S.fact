@@ -72,3 +72,23 @@ $('#pc-artigos').addEventListener('click',async()=>{
     l.replaceChildren(...v.map(a=>{const p=document.createElement('p');p.textContent=a.codigo+' · '+a.descricao+' · '+(a.preco/100).toLocaleString('pt-PT')+' Kz'+(a.tipo==='produto'?' · stock '+a.stock/1000:'');return p}));
   }catch(x){m.textContent=msg(x)}
 });
+
+// No segundo PC: vender pelo principal. O mesmo pedido mantém o identificador até haver resposta.
+let pedidoVenda='';
+['pv-linhas','pv-forma'].forEach(id=>$('#'+id).addEventListener('input',()=>{pedidoVenda=''}));
+$('#pv-vender').addEventListener('click',async()=>{
+  const m=$('#pv-nota'),b=$('#pv-vender');
+  const linhas=$('#pv-linhas').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{
+    const [codigo,q='1']=l.split(/\s+/);
+    return {codigo,quantidade_milesimos:Math.round(Number(q.replace(',','.'))*1000)};
+  });
+  if(!linhas.length||linhas.some(l=>!(l.quantidade_milesimos>0))){m.textContent='Escreva um artigo por linha: código e quantidade.';return}
+  pedidoVenda=pedidoVenda||crypto.randomUUID();
+  b.disabled=true;m.textContent='A emitir…';
+  try{
+    const r=await inv('venda_principal',{venda:{pedido:pedidoVenda,utilizador:$('#pv-user').value,senha:$('#pv-senha').value,forma:$('#pv-forma').value,linhas}});
+    m.textContent='Emitida '+r.documento_no+' · '+(r.total_cent/100).toLocaleString('pt-PT')+' Kz';
+    pedidoVenda='';$('#pv-linhas').value='';
+  }catch(x){m.textContent=msg(x)}
+  b.disabled=false;
+});
