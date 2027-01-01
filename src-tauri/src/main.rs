@@ -115,6 +115,7 @@ fn main() {
             emparelhar::convite_texto,
             emparelhar::ligar_principal,
             emparelhar::artigos_principal,
+            emparelhar::venda_principal,
             emparelhar::codigos_lidos,
             emparelhar::cancelar_convite,
             emparelhar::listar_aparelhos,

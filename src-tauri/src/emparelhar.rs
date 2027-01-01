@@ -70,6 +70,11 @@ pub fn iniciar_recepcao(app: tauri::AppHandle) {
                 if pedido["accao"].as_str() == Some("artigos") {
                     return artigos_para(c, pedido["token"].as_str().unwrap_or(""));
                 }
+                if pedido["accao"].as_str() == Some("venda") {
+                    autorizado(c, pedido["token"].as_str().unwrap_or(""))?;
+                    drop(g);
+                    return crate::cmds::venda_remota(&estado, pedido);
+                }
                 receber(c, pedido["token"].as_str().unwrap_or(""), pedido["produto"].as_str().unwrap_or(""))?;
                 Ok(json!({ "ok": true }))
             });
@@ -93,7 +98,7 @@ fn atender(tcp: std::net::TcpStream, tls: Arc<rustls::ServerConfig>, tratar: imp
     let Ok(sessao) = rustls::ServerConnection::new(tls) else { return false };
     let mut fluxo = rustls::StreamOwned::new(sessao, tcp);
     let mut linha = String::new();
-    if BufReader::new((&mut fluxo).take(1024)).read_line(&mut linha).is_err() {
+    if BufReader::new((&mut fluxo).take(64_000)).read_line(&mut linha).is_err() {
         return false;
     }
     let resultado = tratar(&serde_json::from_str(&linha).unwrap_or(Value::Null));
@@ -256,8 +261,7 @@ fn falar(ip: &str, porta: &str, cert: &str, pedido: Value) -> Result<Value, Stri
     Ok(resposta)
 }
 
-/// Artigos, preços e stock (sem custos), só para um aparelho autorizado.
-fn artigos_para(c: &Connection, token: &str) -> Result<Value, String> {
+fn autorizado(c: &Connection, token: &str) -> Result<(), String> {
     let ok: bool = c
         .query_row(
             "SELECT EXISTS (SELECT 1 FROM dispositivo WHERE token_resumo = ?1 AND bloqueado = 0)",
@@ -265,9 +269,12 @@ fn artigos_para(c: &Connection, token: &str) -> Result<Value, String> {
             |r| r.get(0),
         )
         .map_err(txt)?;
-    if !ok {
-        return Err("Aparelho não autorizado.".into());
-    }
+    if ok { Ok(()) } else { Err("Aparelho não autorizado.".into()) }
+}
+
+/// Artigos, preços e stock (sem custos), só para um aparelho autorizado.
+fn artigos_para(c: &Connection, token: &str) -> Result<Value, String> {
+    autorizado(c, token)?;
     let mut q = c
         .prepare("SELECT codigo, descricao, preco_centimos, stock_milesimos, tipo FROM artigo WHERE activo = 1 ORDER BY codigo LIMIT 5000")
         .map_err(txt)?;
@@ -297,6 +304,30 @@ pub async fn artigos_principal(estado: State<'_, Guarda>) -> Result<Value, Strin
     match r["erro"].as_str() {
         Some(e) => Err(e.to_string()),
         None => Ok(r["artigos"].clone()),
+    }
+}
+
+/// No segundo PC: pede ao principal que emita a factura-recibo.
+#[tauri::command]
+pub async fn venda_principal(estado: State<'_, Guarda>, mut venda: Value) -> Result<Value, String> {
+    let (ip, cert, token) = {
+        let g = bloquear(&estado)?;
+        let c = exigir(&g, false)?;
+        let ler = |k: &str| -> Result<String, String> {
+            c.query_row("SELECT valor FROM configuracao WHERE chave = ?1", params![k], |r| r.get(0))
+                .map_err(|_| "Este PC ainda não está ligado a um principal.".to_string())
+        };
+        (ler("principal_ip")?, ler("principal_cert")?, ler("principal_token")?)
+    };
+    if !venda.is_object() {
+        return Err("Venda inválida.".into());
+    }
+    venda["accao"] = json!("venda");
+    venda["token"] = json!(token);
+    let r = falar(&ip, &PORTA_ENVIO.to_string(), &cert, venda)?;
+    match r["erro"].as_str() {
+        Some(e) => Err(e.to_string()),
+        None => Ok(r),
     }
 }
 

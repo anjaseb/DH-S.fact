@@ -1252,6 +1252,88 @@ pub fn registar_conhecimento(estado: State<'_, Guarda>, id: i64, data: String, r
 #[tauri::command]
 pub fn emitir_documento(estado: State<'_, Guarda>, dados: DocumentoIn) -> Result<DocumentoResumo, String> {
     let g = bloquear(&estado)?;
+    emitir_no(&g, dados)
+}
+
+/// Venda pedida por um segundo PC: factura-recibo a consumidor final, com o utilizador indicado.
+/// O estado fica bloqueado do princípio ao fim, por isso a sessão local não se mistura.
+pub(crate) fn venda_remota(estado: &Guarda, p: &Value) -> Result<Value, String> {
+    let mut g = bloquear(estado)?;
+    let campo = |k: &str| p[k].as_str().unwrap_or("").trim().to_string();
+    let (u, senha, id_pedido) = (campo("utilizador").to_lowercase(), campo("senha"), campo("pedido"));
+    if id_pedido.len() < 16 || id_pedido.len() > 64 {
+        return Err("Pedido inválido.".into());
+    }
+    let chave = format!("venda_{id_pedido}");
+    let (sessao, dados) = {
+        let conn = g.conn.as_ref().ok_or("Base de dados indisponível.")?;
+        // O mesmo pedido repetido (por falha de rede) não emite outra factura.
+        let feita: Option<String> = conn
+            .query_row("SELECT valor FROM configuracao WHERE chave = ?1", params![chave], |r| r.get(0))
+            .optional()
+            .map_err(es)?;
+        if let Some(j) = feita {
+            return serde_json::from_str(&j).map_err(es);
+        }
+        if let Some(seg) = bloqueio_restante(conn, &u)? {
+            return Err(format!("Demasiadas tentativas. Aguarde {seg} segundos."));
+        }
+        let linha: Option<(i64, String, String, String)> = conn
+            .query_row(
+                "SELECT id, nome, senha_hash, papel FROM utilizador WHERE utilizador = ?1 AND activo = 1",
+                params![u],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(es)?;
+        let sessao = match linha {
+            Some((id, nome, hash, papel)) if verificar_senha(&senha, &hash) => Sessao { id, nome, utilizador: u.clone(), papel },
+            _ => {
+                registar_falha(conn, &u)?;
+                return Err("Utilizador ou senha errados.".into());
+            }
+        };
+        limpar_falhas(conn, &u)?;
+        let (serie, hoje): (i64, String) = conn
+            .query_row(
+                "SELECT id, date('now', '+1 hour') FROM serie WHERE tipo_documento = 'FR' AND activa = 1 AND contingencia = 0
+                 AND ano = CAST(strftime('%Y', 'now', '+1 hour') AS INTEGER) ORDER BY id LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|_| "O PC principal não tem série de factura-recibo deste ano.".to_string())?;
+        let mut linhas = Vec::new();
+        for l in p["linhas"].as_array().ok_or("Venda sem artigos.")? {
+            let codigo = l["codigo"].as_str().unwrap_or("");
+            let artigo: i64 = conn
+                .query_row("SELECT id FROM artigo WHERE codigo = ?1 AND activo = 1", params![codigo], |r| r.get(0))
+                .map_err(|_| format!("Artigo não encontrado: {codigo}"))?;
+            let q = l["quantidade_milesimos"].as_i64().filter(|q| *q > 0).ok_or("Quantidade inválida.")?;
+            linhas.push(serde_json::json!({ "artigo_id": artigo, "quantidade_milesimos": q, "desconto_bp": 0 }));
+        }
+        if linhas.is_empty() {
+            return Err("Venda sem artigos.".into());
+        }
+        let dados: DocumentoIn = serde_json::from_value(serde_json::json!({
+            "tipo": "FR", "serie_id": serie, "data_documento": hoje, "cliente_id": null,
+            "linhas": linhas, "forma": campo("forma")
+        }))
+        .map_err(es)?;
+        (sessao, dados)
+    };
+    let anterior = std::mem::replace(&mut g.sessao, Some(sessao));
+    let emitido = emitir_no(&g, dados);
+    g.sessao = anterior;
+    let d = emitido?;
+    let r = serde_json::json!({ "documento_no": d.documento_no, "total_cent": d.total_cent });
+    if let Some(conn) = g.conn.as_ref() {
+        // A factura já existe: uma falha aqui não pode transformar a venda em erro.
+        let _ = conn.execute("INSERT OR IGNORE INTO configuracao (chave, valor) VALUES (?1, ?2)", params![chave, r.to_string()]);
+    }
+    Ok(r)
+}
+
+fn emitir_no(g: &Estado, dados: DocumentoIn) -> Result<DocumentoResumo, String> {
     let uid = g.sessao.as_ref().map(|s| s.id);
     let conn = exigir(&g, false)?;
     crate::licenca::computador_permitido(conn)?;
