@@ -217,6 +217,7 @@ pub fn criar_convite(app: tauri::AppHandle, estado: State<'_, Guarda>) -> Result
     let codigo = aleatorio(16);
     let texto = json!({ "v": 1, "ip": ip, "porta": porta, "envio": PORTA_ENVIO, "codigo": codigo, "cert": hex(&Sha256::digest(&cert)) }).to_string();
     let qr = crate::impressao::gerar_qr(&texto)?;
+    *TEXTO.lock().map_err(txt)? = format!("{ip}:{porta}:{codigo}:{}", &hex(&Sha256::digest(&cert))[..16]);
     let tls = config_tls(cert, chave)?;
     let numero = CONVITE.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
@@ -227,6 +228,88 @@ pub fn criar_convite(app: tauri::AppHandle, estado: State<'_, Guarda>) -> Result
         })
     });
     Ok(qr)
+}
+
+/// O mesmo convite do QR, em texto, para um segundo PC (que não lê QR).
+static TEXTO: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+#[tauri::command]
+pub fn convite_texto(estado: State<'_, Guarda>) -> Result<String, String> {
+    let g = bloquear(&estado)?;
+    exigir(&g, true)?;
+    Ok(TEXTO.lock().map_err(txt)?.clone())
+}
+
+/// Aceita só o certificado cuja impressão começa como a do convite.
+#[derive(Debug)]
+struct Impressao(String, rustls::crypto::CryptoProvider);
+
+impl rustls::client::danger::ServerCertVerifier for Impressao {
+    fn verify_server_cert(
+        &self,
+        cert: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &rustls::pki_types::ServerName<'_>,
+        _: &[u8],
+        _: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        if hex(&Sha256::digest(cert.as_ref())).starts_with(&self.0) {
+            Ok(rustls::client::danger::ServerCertVerified::assertion())
+        } else {
+            Err(rustls::Error::General("certificado diferente".into()))
+        }
+    }
+    fn verify_tls12_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(m, c, d, &self.1.signature_verification_algorithms)
+    }
+    fn verify_tls13_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(m, c, d, &self.1.signature_verification_algorithms)
+    }
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.1.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+/// No segundo PC: apresenta o convite ao principal e guarda o segredo recebido.
+#[tauri::command]
+pub async fn ligar_principal(estado: State<'_, Guarda>, convite: String, nome: String) -> Result<(), String> {
+    {
+        let g = bloquear(&estado)?;
+        exigir(&g, true)?;
+    }
+    let p: Vec<&str> = convite.trim().split(':').collect();
+    if p.len() != 4 || p[3].len() != 16 {
+        return Err("Convite incompleto. Copie o texto todo.".into());
+    }
+    let endereco: std::net::SocketAddr = format!("{}:{}", p[0], p[1]).parse().map_err(|_| "Endereço inválido no convite.".to_string())?;
+    let fornecedor = rustls::crypto::ring::default_provider();
+    let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(fornecedor.clone()))
+        .with_safe_default_protocol_versions()
+        .map_err(txt)?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(Impressao(p[3].to_lowercase(), fornecedor)))
+        .with_no_client_auth();
+    let servidor = rustls::pki_types::ServerName::try_from("dh-sfact.local").map_err(txt)?;
+    let tcp = std::net::TcpStream::connect_timeout(&endereco, Duration::from_secs(5))
+        .map_err(|_| "Não foi possível chegar ao PC principal. Veja a rede e a firewall.".to_string())?;
+    let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = tcp.set_write_timeout(Some(Duration::from_secs(5)));
+    let mut f = rustls::StreamOwned::new(rustls::ClientConnection::new(Arc::new(cfg), servidor).map_err(txt)?, tcp);
+    writeln!(f, "{}", json!({ "codigo": p[2], "nome": nome })).map_err(txt)?;
+    let mut linha = String::new();
+    BufReader::new(f.take(1024)).read_line(&mut linha).map_err(txt)?;
+    let resposta: Value = serde_json::from_str(&linha).map_err(|_| "Resposta inválida do PC principal.".to_string())?;
+    let token = resposta["token"].as_str().ok_or_else(|| resposta["erro"].as_str().unwrap_or("Ligação recusada.").to_string())?;
+    let g = bloquear(&estado)?;
+    let c = exigir(&g, true)?;
+    for (k, v) in [("principal_ip", p[0]), ("principal_cert", p[3]), ("principal_token", token)] {
+        c.execute(
+            "INSERT INTO configuracao (chave, valor) VALUES (?1, ?2) ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor",
+            params![k, v],
+        )
+        .map_err(txt)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]

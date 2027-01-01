@@ -112,6 +112,8 @@ fn main() {
             validades::juntar_validade,
             validades::remover_validade,
             emparelhar::criar_convite,
+            emparelhar::convite_texto,
+            emparelhar::ligar_principal,
             emparelhar::codigos_lidos,
             emparelhar::cancelar_convite,
             emparelhar::listar_aparelhos,
