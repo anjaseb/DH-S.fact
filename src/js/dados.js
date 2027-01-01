@@ -528,7 +528,10 @@ async function abrirFolha(cmd,id){
 $('#pre-fechar').addEventListener('click',()=>{$('#pre').hidden=true});
 $('#pre-imprimir').addEventListener('click',async()=>{
   // Regista antes de imprimir; se a janela for cancelada, a seguinte já sai como 2.ª via.
-  if(FOLHA){
+  if(FOLHA&&!FOLHA.origem){
+    // Talão vindo do PC principal: a segunda impressão sai como 2.ª via.
+    FOLHA.reimpressao=FOLHA.reimpressao||FOLHA.impressa;FOLHA.impressa=true;desenharFolha();
+  }else if(FOLHA){
     try{FOLHA.reimpressao=await inv('registar_impressao',FOLHA.origem)}catch(x){alert(msg(x));return}
     desenharFolha();
   }

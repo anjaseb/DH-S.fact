@@ -73,22 +73,68 @@ $('#pc-artigos').addEventListener('click',async()=>{
   }catch(x){m.textContent=msg(x)}
 });
 
-// No segundo PC: vender pelo principal. O mesmo pedido mantém o identificador até haver resposta.
-let pedidoVenda='';
-['pv-linhas','pv-forma'].forEach(id=>$('#'+id).addEventListener('input',()=>{pedidoVenda=''}));
-$('#pv-vender').addEventListener('click',async()=>{
-  const m=$('#pv-nota'),b=$('#pv-vender');
-  const linhas=$('#pv-linhas').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{
-    const [codigo,q='1']=l.split(/\s+/);
-    return {codigo,quantidade_milesimos:Math.round(Number(q.replace(',','.'))*1000)};
-  });
-  if(!linhas.length||linhas.some(l=>!(l.quantidade_milesimos>0))){m.textContent='Escreva um artigo por linha: código e quantidade.';return}
+// Caixa do segundo PC: vende pelo principal.
+let CX_ART=[],CX=[],pedidoVenda='',voltarCaixa=false;
+const cxKz=c=>(c/100).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2})+' Kz';
+// Mesmas regras do documento: linha truncada ao cêntimo, IVA da linha por excesso.
+const cxTotal=()=>CX.reduce((t,l)=>{const v=Math.trunc(l.a.preco*l.q/1000);return t+v+Math.ceil(v*l.a.iva/10000)},0);
+function cxEntregue(){
+  const v=$('#cx-entregue').value.replace(/\s/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.');
+  return /^\d+(\.\d{1,2})?$/.test(v)?Math.round(v*100):null;
+}
+function cxTroco(){
+  const e=cxEntregue();
+  $('#cx-troco').textContent=e===null||!CX.length?'':e<cxTotal()?'Falta '+cxKz(cxTotal()-e):'Troco '+cxKz(e-cxTotal());
+}
+function cxDesenhar(){
+  pedidoVenda='';
+  $('#cx-lista').replaceChildren(...CX.map((l,i)=>{
+    const p=document.createElement('p'),b=document.createElement('button');
+    p.textContent=l.q/1000+' × '+l.a.descricao+' · '+cxKz(l.a.preco)+' ';
+    b.type='button';b.className='btn';b.textContent='Tirar';b.onclick=()=>{CX.splice(i,1);cxDesenhar()};
+    p.append(b);return p;
+  }));
+  $('#cx-total').textContent='Total '+cxKz(cxTotal());cxTroco();
+}
+async function cxArtigos(){
+  const m=$('#cx-nota');m.textContent='A ler os artigos…';
+  try{CX_ART=await inv('artigos_principal');m.textContent=CX_ART.length+' artigo(s).'}catch(x){m.textContent=msg(x)}
+}
+$('#pc-caixa').addEventListener('click',async()=>{$('#d-apar').close();$('#d-caixa').showModal();cxDesenhar();await cxArtigos();$('#cx-codigo').focus()});
+$('#cx-fechar').addEventListener('click',()=>$('#d-caixa').close());
+$('#cx-actualizar').addEventListener('click',cxArtigos);
+// O leitor escreve o código e carrega em Enter. "3*código" junta três.
+$('#cx-codigo').addEventListener('keydown',e=>{
+  if(e.key!=='Enter')return;
+  e.preventDefault();
+  const t=e.target.value.trim(),p=t.match(/^(\d+(?:[.,]\d{1,3})?)\*(.+)$/);
+  e.target.value='';
+  if(!t)return;
+  const q=p?Math.round(Number(p[1].replace(',','.'))*1000):1000,c=(p?p[2]:t).trim().toLowerCase();
+  const a=CX_ART.find(x=>x.codigo.trim().toLowerCase()===c);
+  if(!a||!(q>0)){$('#cx-nota').textContent='Não há artigo com o código '+c+'.';return}
+  const l=CX.find(x=>x.a.codigo===a.codigo);
+  if(l)l.q+=q;else CX.push({a,q});
+  $('#cx-nota').textContent=a.descricao;cxDesenhar();
+});
+$('#cx-entregue').addEventListener('input',cxTroco);
+$('#cx-forma').addEventListener('change',()=>{pedidoVenda=''});
+$('#cx-vender').addEventListener('click',async()=>{
+  const m=$('#cx-nota'),b=$('#cx-vender'),forma=$('#cx-forma').value,entregue=forma==='NU'?cxEntregue():null;
+  if(!CX.length){m.textContent='Junte pelo menos um artigo.';return}
+  if(entregue!==null&&entregue<cxTotal()){m.textContent='O valor entregue não chega.';return}
   pedidoVenda=pedidoVenda||crypto.randomUUID();
   b.disabled=true;m.textContent='A emitir…';
   try{
-    const r=await inv('venda_principal',{venda:{pedido:pedidoVenda,utilizador:$('#pv-user').value,senha:$('#pv-senha').value,forma:$('#pv-forma').value,linhas}});
-    m.textContent='Emitida '+r.documento_no+' · '+(r.total_cent/100).toLocaleString('pt-PT')+' Kz';
-    pedidoVenda='';$('#pv-linhas').value='';
+    const r=await inv('venda_principal',{venda:{pedido:pedidoVenda,utilizador:$('#cx-user').value,senha:$('#cx-senha').value,forma,linhas:CX.map(l=>({codigo:l.a.codigo,quantidade_milesimos:l.q}))}});
+    CX=[];$('#cx-entregue').value='';cxDesenhar();
+    m.textContent='Emitida '+r.documento_no+' · '+cxKz(r.total_cent)+(entregue!==null?' · Troco '+cxKz(entregue-r.total_cent):'');
+    if(r.folha){
+      TROCO=entregue!==null?{doc:r.documento_no,entregue}:null;
+      if($('#pre-formato').value!=='58')$('#pre-formato').value='80';
+      FOLHA=r.folha;desenharFolha();$('#d-caixa').close();$('#pre').hidden=false;voltarCaixa=true;
+    }else m.textContent+=' (sem talão: imprima no PC principal)';
   }catch(x){m.textContent=msg(x)}
   b.disabled=false;
 });
+$('#pre-fechar').addEventListener('click',()=>{if(voltarCaixa){voltarCaixa=false;$('#d-caixa').showModal();$('#cx-codigo').focus()}});
