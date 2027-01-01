@@ -62,3 +62,13 @@ $('#pc-ligar').addEventListener('click',async()=>{
   try{await inv('ligar_principal',{convite:$('#pc-convite').value,nome:$('#pc-nome').value});m.textContent='Ligado ao PC principal.'}
   catch(x){m.textContent=msg(x)}
 });
+
+// No segundo PC: ver os artigos do principal (só leitura).
+$('#pc-artigos').addEventListener('click',async()=>{
+  const m=$('#pc-nota'),l=$('#pc-lista');m.textContent='A ler…';l.replaceChildren();
+  try{
+    const v=await inv('artigos_principal');
+    m.textContent=v.length+' artigo(s) no PC principal.';
+    l.replaceChildren(...v.map(a=>{const p=document.createElement('p');p.textContent=a.codigo+' · '+a.descricao+' · '+(a.preco/100).toLocaleString('pt-PT')+' Kz'+(a.tipo==='produto'?' · stock '+a.stock/1000:'');return p}));
+  }catch(x){m.textContent=msg(x)}
+});
