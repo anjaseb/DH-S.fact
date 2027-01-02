@@ -67,7 +67,7 @@ $('#pc-ligar').addEventListener('click',async()=>{
 $('#pc-artigos').addEventListener('click',async()=>{
   const m=$('#pc-nota'),l=$('#pc-lista');m.textContent='A ler…';l.replaceChildren();
   try{
-    const v=await inv('artigos_principal');
+    const v=(await inv('artigos_principal')).artigos;
     m.textContent=v.length+' artigo(s) no PC principal.';
     l.replaceChildren(...v.map(a=>{const p=document.createElement('p');p.textContent=a.codigo+' · '+a.descricao+' · '+(a.preco/100).toLocaleString('pt-PT')+' Kz'+(a.tipo==='produto'?' · stock '+a.stock/1000:'');return p}));
   }catch(x){m.textContent=msg(x)}
@@ -76,8 +76,11 @@ $('#pc-artigos').addEventListener('click',async()=>{
 // Caixa do segundo PC: vende pelo principal.
 let CX_ART=[],CX=[],pedidoVenda='',voltarCaixa=false;
 const cxKz=c=>(c/100).toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2})+' Kz';
+const cxDesconto=()=>{const d=Math.round(Number($('#cx-desconto').value.replace(',','.'))*100);return d>0&&d<10000?d:0};
+const cxVal=id=>$('#'+id).value.trim();
+const CX_CLIENTE=['cx-nif','cx-cnome','cx-cmorada','cx-desconto','cx-gerente','cx-gsenha'];
 // Mesmas regras do documento: linha truncada ao cêntimo, IVA da linha por excesso.
-const cxTotal=()=>CX.reduce((t,l)=>{const v=Math.trunc(l.a.preco*l.q/1000);return t+v+Math.ceil(v*l.a.iva/10000)},0);
+const cxTotal=()=>CX.reduce((t,l)=>{const preco=l.a.preco-Math.floor((l.a.preco*cxDesconto()+5000)/10000),v=Math.trunc(preco*l.q/1000);return t+v+Math.ceil(v*l.a.iva/10000)},0);
 function cxEntregue(){
   const v=$('#cx-entregue').value.replace(/\s/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.');
   return /^\d+(\.\d{1,2})?$/.test(v)?Math.round(v*100):null;
@@ -98,9 +101,18 @@ function cxDesenhar(){
 }
 async function cxArtigos(){
   const m=$('#cx-nota');m.textContent='A ler os artigos…';
-  try{CX_ART=await inv('artigos_principal');m.textContent=CX_ART.length+' artigo(s).'}catch(x){m.textContent=msg(x)}
+  try{
+    const r=await inv('artigos_principal');CX_ART=r.artigos;
+    // Cada posto lembra-se da sua série.
+    const s=$('#cx-serie');let g='';try{g=localStorage.getItem('cx-serie')||''}catch(e){}
+    s.replaceChildren(...r.series.map(x=>new Option(x.codigo,x.id)));
+    if(r.series.some(x=>String(x.id)===g))s.value=g;
+    m.textContent=CX_ART.length+' artigo(s).';
+  }catch(x){m.textContent=msg(x)}
 }
-$('#pc-caixa').addEventListener('click',async()=>{$('#d-apar').close();$('#d-caixa').showModal();cxDesenhar();await cxArtigos();$('#cx-codigo').focus()});
+const cxAbrir=async()=>{$('#d-apar').close();$('#d-caixa').showModal();cxDesenhar();await cxArtigos();$('#cx-codigo').focus()};
+$('#pc-caixa').addEventListener('click',cxAbrir);
+$('#pc-caixa-topo').addEventListener('click',cxAbrir);
 $('#cx-fechar').addEventListener('click',()=>$('#d-caixa').close());
 $('#cx-actualizar').addEventListener('click',cxArtigos);
 // O leitor escreve o código e carrega em Enter. "3*código" junta três.
@@ -126,8 +138,8 @@ $('#cx-vender').addEventListener('click',async()=>{
   pedidoVenda=pedidoVenda||crypto.randomUUID();
   b.disabled=true;m.textContent='A emitir…';
   try{
-    const r=await inv('venda_principal',{venda:{pedido:pedidoVenda,utilizador:$('#cx-user').value,senha:$('#cx-senha').value,forma,linhas:CX.map(l=>({codigo:l.a.codigo,quantidade_milesimos:l.q}))}});
-    CX=[];$('#cx-entregue').value='';cxDesenhar();
+    const r=await inv('venda_principal',{venda:{pedido:pedidoVenda,utilizador:$('#cx-user').value,senha:$('#cx-senha').value,forma,serie_id:Number($('#cx-serie').value)||null,desconto_bp:cxDesconto(),gerente:cxVal('cx-gerente'),gerente_senha:$('#cx-gsenha').value,cliente_nif:cxVal('cx-nif'),cliente_nome:cxVal('cx-cnome'),cliente_morada:cxVal('cx-cmorada'),linhas:CX.map(l=>({codigo:l.a.codigo,quantidade_milesimos:l.q}))}});
+    CX=[];$('#cx-entregue').value='';CX_CLIENTE.forEach(id=>{$('#'+id).value=''});cxDesenhar();
     m.textContent='Emitida '+r.documento_no+' · '+cxKz(r.total_cent)+(entregue!==null?' · Troco '+cxKz(entregue-r.total_cent):'');
     if(r.folha){
       TROCO=entregue!==null?{doc:r.documento_no,entregue}:null;
@@ -138,3 +150,35 @@ $('#cx-vender').addEventListener('click',async()=>{
   b.disabled=false;
 });
 $('#pre-fechar').addEventListener('click',()=>{if(voltarCaixa){voltarCaixa=false;$('#d-caixa').showModal();$('#cx-codigo').focus()}});
+CX_CLIENTE.forEach(id=>$('#'+id).addEventListener('input',()=>{cxDesenhar()}));
+$('#cx-serie').addEventListener('change',e=>{pedidoVenda='';try{localStorage.setItem('cx-serie',e.target.value)}catch(x){}});
+// Fecho do caixa deste utilizador: primeiro conta, só depois vê o esperado.
+$('#cx-fecho').addEventListener('click',async()=>{
+  const m=$('#cx-nota'),v=$('#cx-contado').value.replace(/\s/g,'').replace(',','.');
+  if(!/^\d+(\.\d{1,2})?$/.test(v)){m.textContent='Escreva o dinheiro contado na gaveta.';return}
+  try{
+    const r=await inv('venda_principal',{venda:{accao:'fecho',utilizador:$('#cx-user').value,senha:$('#cx-senha').value,contado:Math.round(v*100)}});
+    m.textContent='Caixa fechado. Esperado '+cxKz(r.esperado)+' · Contado '+cxKz(r.contado)+' · Diferença '+cxKz(r.contado-r.esperado);
+    $('#cx-contado').value='';
+  }catch(x){m.textContent=msg(x)}
+});
+let pedidoDev='';
+['cx-dev-doc','cx-dev-linhas'].forEach(id=>$('#'+id).addEventListener('input',()=>{pedidoDev=''}));
+$('#cx-devolver').addEventListener('click',async()=>{
+  const m=$('#cx-nota'),b=$('#cx-devolver'),doc=cxVal('cx-dev-doc'),motivo=cxVal('cx-dev-motivo');
+  if(!doc||!motivo){m.textContent='Escreva o número da factura e o motivo.';return}
+  const linhas=$('#cx-dev-linhas').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{
+    const [codigo,q='1']=l.split(/\s+/);
+    return {codigo,quantidade_milesimos:Math.round(Number(q.replace(',','.'))*1000)};
+  });
+  if(linhas.some(l=>!(l.quantidade_milesimos>0))){m.textContent='Quantidade a devolver inválida.';return}
+  pedidoDev=pedidoDev||crypto.randomUUID();
+  b.disabled=true;
+  try{
+    const r=await inv('venda_principal',{venda:{accao:'devolver',pedido:pedidoDev,linhas,utilizador:$('#cx-user').value,senha:$('#cx-senha').value,gerente:cxVal('cx-gerente'),gerente_senha:$('#cx-gsenha').value,documento:doc,motivo}});
+    m.textContent='Emitida '+r.documento_no+' · '+cxKz(r.total_cent);
+    pedidoDev='';$('#cx-dev-linhas').value='';$('#cx-dev-doc').value='';$('#cx-dev-motivo').value='';$('#cx-gsenha').value='';
+    if(r.folha){TROCO=null;if($('#pre-formato').value!=='58')$('#pre-formato').value='80';FOLHA=r.folha;desenharFolha();$('#d-caixa').close();$('#pre').hidden=false;voltarCaixa=true}
+  }catch(x){m.textContent=msg(x)}
+  b.disabled=false;
+});
