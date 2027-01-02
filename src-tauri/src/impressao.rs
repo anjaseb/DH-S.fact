@@ -374,6 +374,57 @@ pub fn folha_documento(conn: &Connection, id: i64, versao: &str) -> Result<Folha
 
 // ---------------------------------------------------------------- recibos
 
+/// Incidência e imposto incluídos num recibo: a parte de cada factura proporcional ao valor liquidado.
+fn impostos_do_recibo(conn: &Connection, itens: &[ItemFolha]) -> Result<Vec<ResumoImposto>, String> {
+    let mut q = conn
+        .prepare(
+            "SELECT l.codigo_iva, l.taxa_iva_bp, l.codigo_isencao, MAX(l.motivo_isencao),
+                    SUM(l.valor_linha_cent), SUM(l.iva_linha_cent), d.total_cent
+             FROM documento d JOIN documento_linha l ON l.documento_id = d.id
+             WHERE d.documento_no = ?1 GROUP BY l.codigo_iva, l.taxa_iva_bp, l.codigo_isencao",
+        )
+        .map_err(es)?;
+    let mut soma: Vec<ResumoImposto> = Vec::new();
+    for item in itens {
+        let grupos = q
+            .query_map(params![item.documento_no], |r| {
+                Ok((
+                    ResumoImposto {
+                        codigo_iva: r.get(0)?,
+                        taxa_iva_bp: r.get(1)?,
+                        codigo_isencao: r.get(2)?,
+                        motivo_isencao: r.get(3)?,
+                        incidencia_cent: r.get(4)?,
+                        iva_cent: r.get(5)?,
+                    },
+                    r.get::<_, i64>(6)?,
+                ))
+            })
+            .map_err(es)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(es)?;
+        for (mut g, total) in grupos {
+            if total <= 0 {
+                continue;
+            }
+            let parte = |v: i64| ((i128::from(v) * i128::from(item.valor_cent) + i128::from(total) / 2) / i128::from(total)) as i64;
+            g.incidencia_cent = parte(g.incidencia_cent);
+            g.iva_cent = parte(g.iva_cent);
+            match soma
+                .iter_mut()
+                .find(|x| x.codigo_iva == g.codigo_iva && x.taxa_iva_bp == g.taxa_iva_bp && x.codigo_isencao == g.codigo_isencao)
+            {
+                Some(x) => {
+                    x.incidencia_cent += g.incidencia_cent;
+                    x.iva_cent += g.iva_cent;
+                }
+                None => soma.push(g),
+            }
+        }
+    }
+    Ok(soma)
+}
+
 pub fn folha_recibo(conn: &Connection, id: i64, versao: &str) -> Result<Folha, String> {
     let c: Option<(String, String, String, String, String, Option<String>, String, String, String, Option<String>, i64, String, Option<String>, i64)> = conn
         .query_row(
@@ -428,7 +479,7 @@ pub fn folha_recibo(conn: &Connection, id: i64, versao: &str) -> Result<Folha, S
         estabelecimento: estabelecimento(conn, est_id)?,
         cliente: Entidade { nome: c_nome, nif: c_nif, morada: c_morada, pais: Some(c_pais), telefone: None, email: None },
         linhas: Vec::new(),
-        impostos: Vec::new(),
+        impostos: impostos_do_recibo(conn, &itens)?,
         total_sem_iva_cent: total,
         total_iva_cent: 0,
         total_cent: total,
