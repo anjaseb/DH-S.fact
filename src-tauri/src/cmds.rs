@@ -1255,6 +1255,104 @@ pub fn emitir_documento(estado: State<'_, Guarda>, dados: DocumentoIn) -> Result
     emitir_no(&g, dados)
 }
 
+fn autenticar(conn: &Connection, u: &str, senha: &str) -> Result<Sessao, String> {
+    if let Some(seg) = bloqueio_restante(conn, u)? {
+        return Err(format!("Demasiadas tentativas. Aguarde {seg} segundos."));
+    }
+    let linha: Option<(i64, String, String, String)> = conn
+        .query_row(
+            "SELECT id, nome, senha_hash, papel FROM utilizador WHERE utilizador = ?1 AND activo = 1",
+            params![u],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .map_err(es)?;
+    match linha {
+        Some((id, nome, hash, papel)) if verificar_senha(senha, &hash) => {
+            limpar_falhas(conn, u)?;
+            Ok(Sessao { id, nome, utilizador: u.to_string(), papel })
+        }
+        _ => {
+            registar_falha(conn, u)?;
+            Err("Utilizador ou senha errados.".into())
+        }
+    }
+}
+
+/// Fecho de caixa pedido por um segundo PC, em nome do próprio utilizador.
+pub(crate) fn fecho_remoto(estado: &Guarda, p: &Value) -> Result<Value, String> {
+    let g = bloquear(estado)?;
+    let conn = g.conn.as_ref().ok_or("Base de dados indisponível.")?;
+    let u = p["utilizador"].as_str().unwrap_or("").trim().to_lowercase();
+    let s = autenticar(conn, &u, p["senha"].as_str().unwrap_or("").trim())?;
+    let contado = p["contado"].as_i64().ok_or("Valor inválido.")?;
+    let esperado = crate::caixa::fechar_de(conn, s.id, contado)?;
+    Ok(serde_json::json!({ "esperado": esperado, "contado": contado }))
+}
+
+/// Devolução total de uma factura-recibo pedida por um segundo PC: nota de crédito, com o gerente.
+pub(crate) fn devolucao_remota(estado: &Guarda, p: &Value) -> Result<Value, String> {
+    let g = bloquear(estado)?;
+    let conn = g.conn.as_ref().ok_or("Base de dados indisponível.")?;
+    let campo = |k: &str| p[k].as_str().unwrap_or("").trim().to_string();
+    let s = autenticar(conn, &campo("utilizador").to_lowercase(), &campo("senha"))?;
+    if s.papel != "admin" {
+        let gerente = autenticar(conn, &campo("gerente").to_lowercase(), &campo("gerente_senha"))
+            .map_err(|e| format!("Gerente: {e}"))?;
+        if gerente.papel != "admin" {
+            return Err("A devolução precisa da autorização de um administrador.".into());
+        }
+    }
+    crate::integridade::exigir_integra()?;
+    // O mesmo pedido repetido não devolve duas vezes.
+    let chave = format!("dev_{}", campo("pedido"));
+    if chave.len() < 20 || chave.len() > 68 {
+        return Err("Pedido inválido.".into());
+    }
+    let feita: Option<String> = conn
+        .query_row("SELECT valor FROM configuracao WHERE chave = ?1", params![chave], |r| r.get(0))
+        .optional()
+        .map_err(es)?;
+    if let Some(j) = feita {
+        return Ok(com_talao(conn, serde_json::from_str(&j).map_err(es)?));
+    }
+    let origem: i64 = conn
+        .query_row(
+            "SELECT id FROM documento WHERE documento_no = ?1 AND tipo = 'FR'",
+            params![campo("documento")],
+            |r| r.get(0),
+        )
+        .map_err(|_| "Factura-recibo não encontrada. Escreva o número como está no talão.".to_string())?;
+    let serie: i64 = conn
+        .query_row(
+            "SELECT id FROM serie WHERE tipo_documento = 'NC' AND activa = 1 AND contingencia = 0
+             AND ano = CAST(strftime('%Y', 'now', '+1 hour') AS INTEGER) ORDER BY id LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|_| "O PC principal não tem série de nota de crédito deste ano.".to_string())?;
+    // Sem linhas, devolve-se o que resta da factura.
+    let mut parte = Vec::new();
+    for l in p["linhas"].as_array().map(|v| v.as_slice()).unwrap_or(&[]) {
+        let codigo = l["codigo"].as_str().unwrap_or("").trim();
+        let numero_linha: i64 = conn
+            .query_row(
+                "SELECT numero_linha FROM documento_linha WHERE documento_id = ?1 AND lower(codigo) = lower(?2) ORDER BY numero_linha LIMIT 1",
+                params![origem, codigo],
+                |r| r.get(0),
+            )
+            .map_err(|_| format!("A factura não tem o artigo {codigo}."))?;
+        let quantidade_milesimos = l["quantidade_milesimos"].as_i64().filter(|q| *q > 0).ok_or("Quantidade inválida.")?;
+        parte.push(documentos::Devolver { numero_linha, quantidade_milesimos });
+    }
+    let parte = if parte.is_empty() { None } else { Some(parte.as_slice()) };
+    let nc = documentos::creditar(conn, Some(s.id), origem, serie, &campo("motivo"), parte)?;
+    let d = documentos::obter_resumo(conn, nc)?;
+    let r = serde_json::json!({ "id": nc, "documento_no": d.documento_no, "total_cent": d.total_cent });
+    let _ = conn.execute("INSERT OR IGNORE INTO configuracao (chave, valor) VALUES (?1, ?2)", params![chave, r.to_string()]);
+    Ok(com_talao(conn, r))
+}
+
 /// Venda pedida por um segundo PC: factura-recibo a consumidor final, com o utilizador indicado.
 /// O estado fica bloqueado do princípio ao fim, por isso a sessão local não se mistura.
 pub(crate) fn venda_remota(estado: &Guarda, p: &Value) -> Result<Value, String> {
@@ -1275,33 +1373,64 @@ pub(crate) fn venda_remota(estado: &Guarda, p: &Value) -> Result<Value, String> 
         if let Some(j) = feita {
             return Ok(com_talao(conn, serde_json::from_str(&j).map_err(es)?));
         }
-        if let Some(seg) = bloqueio_restante(conn, &u)? {
-            return Err(format!("Demasiadas tentativas. Aguarde {seg} segundos."));
-        }
-        let linha: Option<(i64, String, String, String)> = conn
-            .query_row(
-                "SELECT id, nome, senha_hash, papel FROM utilizador WHERE utilizador = ?1 AND activo = 1",
-                params![u],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()
-            .map_err(es)?;
-        let sessao = match linha {
-            Some((id, nome, hash, papel)) if verificar_senha(&senha, &hash) => Sessao { id, nome, utilizador: u.clone(), papel },
-            _ => {
-                registar_falha(conn, &u)?;
-                return Err("Utilizador ou senha errados.".into());
-            }
-        };
-        limpar_falhas(conn, &u)?;
+        let mut sessao = autenticar(conn, &u, &senha)?;
         let (serie, hoje): (i64, String) = conn
             .query_row(
                 "SELECT id, date('now', '+1 hour') FROM serie WHERE tipo_documento = 'FR' AND activa = 1 AND contingencia = 0
-                 AND ano = CAST(strftime('%Y', 'now', '+1 hour') AS INTEGER) ORDER BY id LIMIT 1",
-                [],
+                 AND ano = CAST(strftime('%Y', 'now', '+1 hour') AS INTEGER) AND (?1 IS NULL OR id = ?1) ORDER BY id LIMIT 1",
+                params![p["serie_id"].as_i64()],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .map_err(|_| "O PC principal não tem série de factura-recibo deste ano.".to_string())?;
+        let desconto = p["desconto_bp"].as_i64().unwrap_or(0);
+        if !(0..10_000).contains(&desconto) {
+            return Err("O desconto tem de ser de 0% até menos de 100%.".into());
+        }
+        // Sem ser administrador, o desconto precisa da senha de um: a venda continua em nome do caixa.
+        if desconto > 0 && sessao.papel != "admin" {
+            let gerente = campo("gerente").to_lowercase();
+            if let Some(seg) = bloqueio_restante(conn, &gerente)? {
+                return Err(format!("Demasiadas tentativas do gerente. Aguarde {seg} segundos."));
+            }
+            let hash: Option<String> = conn
+                .query_row(
+                    "SELECT senha_hash FROM utilizador WHERE utilizador = ?1 AND activo = 1 AND papel = 'admin'",
+                    params![gerente],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(es)?;
+            if !hash.map_or(false, |h| verificar_senha(&campo("gerente_senha"), &h)) {
+                registar_falha(conn, &gerente)?;
+                return Err("Autorização do gerente recusada.".into());
+            }
+            limpar_falhas(conn, &gerente)?;
+            sessao.papel = "admin".into();
+        }
+        // Sem NIF é consumidor final.
+        let nif_dado = campo("cliente_nif");
+        let cliente: Option<i64> = if nif_dado.is_empty() {
+            None
+        } else {
+            let n = nif(&nif_dado)?;
+            let existe: Option<i64> = conn
+                .query_row("SELECT id FROM cliente WHERE nif = ?1", params![n], |r| r.get(0))
+                .optional()
+                .map_err(es)?;
+            match existe {
+                Some(id) => Some(id),
+                None => {
+                    let nome = texto(&campo("cliente_nome"), "Nome do cliente", 120)?;
+                    let morada = opcional(Some(campo("cliente_morada")), "Morada", 200)?;
+                    if nif_de_empresa(&n) && morada.is_none() {
+                        return Err("A morada é obrigatória para clientes empresariais.".into());
+                    }
+                    conn.execute("INSERT INTO cliente (nome, nif, morada) VALUES (?1, ?2, ?3)", params![nome, n, morada])
+                        .map_err(es)?;
+                    Some(conn.last_insert_rowid())
+                }
+            }
+        };
         let mut linhas = Vec::new();
         for l in p["linhas"].as_array().ok_or("Venda sem artigos.")? {
             let codigo = l["codigo"].as_str().unwrap_or("");
@@ -1309,13 +1438,13 @@ pub(crate) fn venda_remota(estado: &Guarda, p: &Value) -> Result<Value, String> 
                 .query_row("SELECT id FROM artigo WHERE codigo = ?1 AND activo = 1", params![codigo], |r| r.get(0))
                 .map_err(|_| format!("Artigo não encontrado: {codigo}"))?;
             let q = l["quantidade_milesimos"].as_i64().filter(|q| *q > 0).ok_or("Quantidade inválida.")?;
-            linhas.push(serde_json::json!({ "artigo_id": artigo, "quantidade_milesimos": q, "desconto_bp": 0 }));
+            linhas.push(serde_json::json!({ "artigo_id": artigo, "quantidade_milesimos": q, "desconto_bp": desconto }));
         }
         if linhas.is_empty() {
             return Err("Venda sem artigos.".into());
         }
         let dados: DocumentoIn = serde_json::from_value(serde_json::json!({
-            "tipo": "FR", "serie_id": serie, "data_documento": hoje, "cliente_id": null,
+            "tipo": "FR", "serie_id": serie, "data_documento": hoje, "cliente_id": cliente,
             "linhas": linhas, "forma": campo("forma")
         }))
         .map_err(es)?;

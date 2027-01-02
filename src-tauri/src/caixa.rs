@@ -99,13 +99,21 @@ pub fn fechar_caixa(estado: State<'_, Guarda>, contado: i64) -> Result<(), Strin
     let g = bloquear(&estado)?;
     let conn = exigir(&g, false)?;
     let s = g.sessao.as_ref().ok_or("Sessão não iniciada.")?;
-    let esperado: i64 = movimentos(conn, false, s.id)?.iter().map(|m| m.valor_cent).sum();
+    fechar_de(conn, s.id, contado)?;
+    Ok(())
+}
+
+pub(crate) fn fechar_de(conn: &rusqlite::Connection, utilizador: i64, contado: i64) -> Result<i64, String> {
+    if !(0..=1_000_000_000_000i64).contains(&contado) {
+        return Err("Valor inválido.".into());
+    }
+    let esperado: i64 = movimentos(conn, false, utilizador)?.iter().map(|m| m.valor_cent).sum();
     conn.execute(
         "INSERT INTO fecho_caixa (utilizador_id, esperado_cent, contado_cent) VALUES (?1, ?2, ?3)",
-        params![s.id, esperado, contado],
+        params![utilizador, esperado, contado],
     )
     .map_err(|e| e.to_string())?;
-    Ok(())
+    Ok(esperado)
 }
 
 /// Últimos fechos: o administrador vê todos, o balconista só os seus.

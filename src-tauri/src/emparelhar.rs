@@ -72,8 +72,22 @@ pub fn iniciar_recepcao(app: tauri::AppHandle) {
                 }
                 if pedido["accao"].as_str() == Some("venda") {
                     autorizado(c, pedido["token"].as_str().unwrap_or(""))?;
+                    // As caixas em rede fazem parte do plano pago. O principal nunca é bloqueado.
+                    if !crate::licenca::paga(c)? {
+                        return Err("As caixas em rede fazem parte do plano pago. Renove o plano no PC principal.".into());
+                    }
                     drop(g);
                     return crate::cmds::venda_remota(&estado, pedido);
+                }
+                if pedido["accao"].as_str() == Some("fecho") {
+                    autorizado(c, pedido["token"].as_str().unwrap_or(""))?;
+                    drop(g);
+                    return crate::cmds::fecho_remoto(&estado, pedido);
+                }
+                if pedido["accao"].as_str() == Some("devolver") {
+                    autorizado(c, pedido["token"].as_str().unwrap_or(""))?;
+                    drop(g);
+                    return crate::cmds::devolucao_remota(&estado, pedido);
                 }
                 receber(c, pedido["token"].as_str().unwrap_or(""), pedido["produto"].as_str().unwrap_or(""))?;
                 Ok(json!({ "ok": true }))
@@ -272,6 +286,52 @@ fn autorizado(c: &Connection, token: &str) -> Result<(), String> {
     if ok { Ok(()) } else { Err("Aparelho não autorizado.".into()) }
 }
 
+/// Se o principal mudou de IP, procura-o na rede. Só aceita quem tiver o certificado guardado.
+/// Nada é enviado antes: uma venda nunca segue duas vezes por causa da procura.
+fn localizar(estado: &Guarda, ip: String, cert: &str) -> Result<String, String> {
+    let abre = |a: std::net::Ipv4Addr, ms: u64| {
+        std::net::TcpStream::connect_timeout(&(a, PORTA_ENVIO).into(), Duration::from_millis(ms)).is_ok()
+    };
+    let guardado: std::net::Ipv4Addr = ip.parse().map_err(|_| "Endereço guardado inválido.".to_string())?;
+    if abre(guardado, 1500) {
+        return Ok(ip);
+    }
+    let meu = std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("10.255.255.255:1")?;
+            s.local_addr()
+        })
+        .ok()
+        .and_then(|a| match a.ip() {
+            std::net::IpAddr::V4(v) => Some(v),
+            _ => None,
+        })
+        .unwrap_or(guardado);
+    let [a, b, c, _] = meu.octets();
+    let (envia, recebe) = std::sync::mpsc::channel();
+    for d in 1..=254u8 {
+        let envia = envia.clone();
+        std::thread::spawn(move || {
+            let alvo = std::net::Ipv4Addr::new(a, b, c, d);
+            if abre(alvo, 600) {
+                let _ = envia.send(alvo);
+            }
+        });
+    }
+    drop(envia);
+    for alvo in recebe {
+        let novo = alvo.to_string();
+        if falar(&novo, &PORTA_ENVIO.to_string(), cert, json!({ "accao": "ping" })).is_ok() {
+            let g = bloquear(estado)?;
+            let con = exigir(&g, false)?;
+            con.execute("UPDATE configuracao SET valor = ?1 WHERE chave = 'principal_ip'", params![novo])
+                .map_err(txt)?;
+            return Ok(novo);
+        }
+    }
+    Err("Não encontrei o PC principal na rede. Confirme que o programa está aberto nele.".into())
+}
+
 /// Artigos, preços e stock (sem custos), só para um aparelho autorizado.
 fn artigos_para(c: &Connection, token: &str) -> Result<Value, String> {
     autorizado(c, token)?;
@@ -285,7 +345,18 @@ fn artigos_para(c: &Connection, token: &str) -> Result<Value, String> {
         .map_err(txt)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(txt)?;
-    Ok(json!({ "artigos": v }))
+    let mut q = c
+        .prepare(
+            "SELECT id, codigo FROM serie WHERE tipo_documento = 'FR' AND activa = 1 AND contingencia = 0
+             AND ano = CAST(strftime('%Y', 'now', '+1 hour') AS INTEGER) ORDER BY id",
+        )
+        .map_err(txt)?;
+    let series = q
+        .query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "codigo": r.get::<_, String>(1)? })))
+        .map_err(txt)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(txt)?;
+    Ok(json!({ "artigos": v, "series": series }))
 }
 
 /// No segundo PC: lê os artigos do principal, sem gravar nada.
@@ -300,10 +371,11 @@ pub async fn artigos_principal(estado: State<'_, Guarda>) -> Result<Value, Strin
         };
         (ler("principal_ip")?, ler("principal_cert")?, ler("principal_token")?)
     };
+    let ip = localizar(&estado, ip, &cert)?;
     let r = falar(&ip, &PORTA_ENVIO.to_string(), &cert, json!({ "accao": "artigos", "token": token }))?;
     match r["erro"].as_str() {
         Some(e) => Err(e.to_string()),
-        None => Ok(r["artigos"].clone()),
+        None => Ok(r.clone()),
     }
 }
 
@@ -319,10 +391,16 @@ pub async fn venda_principal(estado: State<'_, Guarda>, mut venda: Value) -> Res
         };
         (ler("principal_ip")?, ler("principal_cert")?, ler("principal_token")?)
     };
+    let ip = localizar(&estado, ip, &cert)?;
     if !venda.is_object() {
         return Err("Venda inválida.".into());
     }
-    venda["accao"] = json!("venda");
+    let accao = match venda["accao"].as_str() {
+        Some("fecho") => "fecho",
+        Some("devolver") => "devolver",
+        _ => "venda",
+    };
+    venda["accao"] = json!(accao);
     venda["token"] = json!(token);
     let r = falar(&ip, &PORTA_ENVIO.to_string(), &cert, venda)?;
     match r["erro"].as_str() {
