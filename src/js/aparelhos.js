@@ -89,8 +89,9 @@ function cxTroco(){
   const e=cxEntregue();
   $('#cx-troco').textContent=e===null||!CX.length?'':e<cxTotal()?'Falta '+cxKz(cxTotal()-e):'Troco '+cxKz(e-cxTotal());
 }
-function cxDesenhar(){
-  pedidoVenda='';
+// Só uma venda alterada pede um identificador novo: reabrir a caixa não pode duplicar a factura.
+function cxDesenhar(mudou=true){
+  if(mudou)pedidoVenda='';
   $('#cx-lista').replaceChildren(...CX.map((l,i)=>{
     const p=document.createElement('p'),b=document.createElement('button');
     p.textContent=l.q/1000+' × '+l.a.descricao+' · '+cxKz(l.a.preco)+' ';
@@ -110,7 +111,7 @@ async function cxArtigos(){
     m.textContent=CX_ART.length+' artigo(s).';
   }catch(x){m.textContent=msg(x)}
 }
-const cxAbrir=async()=>{$('#d-apar').close();$('#d-caixa').showModal();cxDesenhar();await cxArtigos();$('#cx-codigo').focus()};
+const cxAbrir=async()=>{$('#d-apar').close();$('#d-caixa').showModal();cxDesenhar(false);await cxArtigos();cxRepor();$('#cx-codigo').focus()};
 $('#pc-caixa').addEventListener('click',cxAbrir);
 $('#pc-caixa-topo').addEventListener('click',cxAbrir);
 $('#cx-fechar').addEventListener('click',()=>$('#d-caixa').close());
@@ -136,9 +137,11 @@ $('#cx-vender').addEventListener('click',async()=>{
   if(!CX.length){m.textContent='Junte pelo menos um artigo.';return}
   if(entregue!==null&&entregue<cxTotal()){m.textContent='O valor entregue não chega.';return}
   pedidoVenda=pedidoVenda||crypto.randomUUID();
+  guardar('cx-pendente',{pedido:pedidoVenda,forma,serie:$('#cx-serie').value,linhas:CX.map(l=>[l.a.codigo,l.q]),campos:['cx-nif','cx-cnome','cx-cmorada','cx-desconto'].map(id=>[id,cxVal(id)])});
   b.disabled=true;m.textContent='A emitir…';
   try{
     const r=await inv('venda_principal',{venda:{pedido:pedidoVenda,utilizador:$('#cx-user').value,senha:$('#cx-senha').value,forma,serie_id:Number($('#cx-serie').value)||null,desconto_bp:cxDesconto(),gerente:cxVal('cx-gerente'),gerente_senha:$('#cx-gsenha').value,cliente_nif:cxVal('cx-nif'),cliente_nome:cxVal('cx-cnome'),cliente_morada:cxVal('cx-cmorada'),linhas:CX.map(l=>({codigo:l.a.codigo,quantidade_milesimos:l.q}))}});
+    guardar('cx-pendente',null);
     CX=[];$('#cx-entregue').value='';CX_CLIENTE.forEach(id=>{$('#'+id).value=''});cxDesenhar();
     m.textContent='Emitida '+r.documento_no+' · '+cxKz(r.total_cent)+(entregue!==null?' · Troco '+cxKz(entregue-r.total_cent):'');
     if(r.folha){
@@ -173,12 +176,31 @@ $('#cx-devolver').addEventListener('click',async()=>{
   });
   if(linhas.some(l=>!(l.quantidade_milesimos>0))){m.textContent='Quantidade a devolver inválida.';return}
   pedidoDev=pedidoDev||crypto.randomUUID();
+  guardar('cx-dev',{pedido:pedidoDev,campos:['cx-dev-doc','cx-dev-motivo','cx-dev-linhas'].map(id=>[id,$('#'+id).value])});
   b.disabled=true;
   try{
     const r=await inv('venda_principal',{venda:{accao:'devolver',pedido:pedidoDev,linhas,utilizador:$('#cx-user').value,senha:$('#cx-senha').value,gerente:cxVal('cx-gerente'),gerente_senha:$('#cx-gsenha').value,documento:doc,motivo}});
     m.textContent='Emitida '+r.documento_no+' · '+cxKz(r.total_cent);
-    pedidoDev='';$('#cx-dev-linhas').value='';$('#cx-dev-doc').value='';$('#cx-dev-motivo').value='';$('#cx-gsenha').value='';
+    guardar('cx-dev',null);pedidoDev='';$('#cx-dev-linhas').value='';$('#cx-dev-doc').value='';$('#cx-dev-motivo').value='';$('#cx-gsenha').value='';
     if(r.folha){TROCO=null;if($('#pre-formato').value!=='58')$('#pre-formato').value='80';FOLHA=r.folha;desenharFolha();$('#d-caixa').close();$('#pre').hidden=false;voltarCaixa=true}
   }catch(x){m.textContent=msg(x)}
   b.disabled=false;
 });
+function guardar(k,v){try{v?localStorage.setItem(k,JSON.stringify(v)):localStorage.removeItem(k)}catch(e){}}
+function ler(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
+// Repõe o que ficou sem resposta, com o mesmo identificador: repetir não duplica o documento.
+function cxRepor(){
+  const v=ler('cx-pendente'),d=ler('cx-dev');
+  if(v&&!CX.length&&CX_ART.length){
+    const linhas=v.linhas.map(([c,q])=>({a:CX_ART.find(a=>a.codigo===c),q}));
+    if(linhas.every(l=>l.a)){
+      CX=linhas;v.campos.forEach(([id,x])=>{$('#'+id).value=x});$('#cx-forma').value=v.forma;$('#cx-serie').value=v.serie;
+      pedidoVenda=v.pedido;cxDesenhar(false);
+      $('#cx-nota').textContent='Venda por confirmar: escreva a senha e carregue em Emitir sem alterar nada.';
+    }
+  }
+  if(d){
+    d.campos.forEach(([id,x])=>{$('#'+id).value=x});pedidoDev=d.pedido;
+    $('#cx-nota').textContent='Devolução por confirmar: abra «Devolução» e emita sem alterar nada.';
+  }
+}
