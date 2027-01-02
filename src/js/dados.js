@@ -504,6 +504,7 @@ function htmlFolha(f){
   if(p){
     h+=`<p class="nota">Forma de pagamento: <b>${esc(p.forma)}</b>${p.referencia?' · Referência: '+esc(p.referencia):''}</p><table><thead><tr><th>Documento regularizado</th><th class="r">Valor liquidado</th></tr></thead><tbody>${p.itens.map(i=>`<tr><td>${esc(i.documento_no)}</td><td class="r">${kzc(i.valor_cent)}</td></tr>`).join('')}</tbody></table>`;
     if(!f.linhas.length){
+      if(f.impostos.length)h+=`<table><thead><tr><th>Taxa de IVA</th><th class="r">Incidência</th><th class="r">Imposto</th></tr></thead><tbody>${f.impostos.map(i=>`<tr><td>${i.taxa_iva_bp===0?'Isento':pct(i.taxa_iva_bp)} (${esc(i.codigo_iva)})${i.codigo_isencao?'<small>'+esc(i.codigo_isencao)+' · '+esc(i.motivo_isencao||'')+'</small>':''}</td><td class="r">${kzc(i.incidencia_cent)}</td><td class="r">${kzc(i.iva_cent)}</td></tr>`).join('')}</tbody></table><p class="nota">Impostos incluídos no valor liquidado, na proporção de cada factura.</p>`;
       const r=(p.retido_cent||0),cat=(p.cativo_cent||0);
       if(r||cat)dir+=tot('Total liquidado',kzc(f.total_cent))+tot('Retenção na fonte',kzc(r))+tot('IVA cativo',kzc(cat));
       dir+=destaque('Total recebido',f.total_cent-r-cat);

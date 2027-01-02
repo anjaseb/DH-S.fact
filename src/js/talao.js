@@ -25,10 +25,11 @@ function htmlTalao(f){
   if(f.referencia)h+='<p>'+(f.anulacao?'Anulação':'Rectificação')+' do documento: '+esc(f.referencia)+(f.motivo?'<br>Motivo: '+esc(f.motivo):'')+'</p>';
   if(f.linhas.length){
     h+='<hr>'+f.linhas.map(l=>`<div>${esc(l.descricao)}</div>`+par(`${fmtQtd(l.quantidade_milesimos)} ${esc(l.unidade)} x ${kzc(l.preco_unit_cent)} (${taxa(l.taxa_iva_bp)})`,kzc(l.valor_linha_cent))+`<div>Preço unitário: ${extensoKz(l.preco_unit_cent)}</div>`).join('');
-    h+='<hr>'+f.impostos.map(i=>par(`IVA ${taxa(i.taxa_iva_bp)} s/ ${kzc(i.incidencia_cent)}`,kzc(i.iva_cent))+(i.codigo_isencao?`<div>${esc(i.codigo_isencao)} ${esc(i.motivo_isencao||'')}</div>`:'')).join('');
+    h+='<hr>'+f.impostos.map(i=>par(`IVA ${taxa(i.taxa_iva_bp)} · Incidência ${kzc(i.incidencia_cent)}`,kzc(i.iva_cent))+(i.codigo_isencao?`<div>${esc(i.codigo_isencao)} ${esc(i.motivo_isencao||'')}</div>`:'')).join('');
     h+=par('Total sem IVA',kzc(f.total_sem_iva_cent))+par('IVA',kzc(f.total_iva_cent))+par('TOTAL',kzc(f.total_cent),'g');
     if(f.retencao_cent)h+=par('Retenção na fonte',kzc(f.retencao_cent))+par('A pagar',kzc(f.total_cent-f.retencao_cent),'g');
   }
+  if(!f.linhas.length&&f.impostos.length)h+='<hr>'+f.impostos.map(i=>par(`IVA ${taxa(i.taxa_iva_bp)} · Incidência ${kzc(i.incidencia_cent)}`,kzc(i.iva_cent))).join('');
   h+='<p>Total por extenso: '+extensoKz(f.total_cent)+'</p>';
   if(f.pagamento){
     const p=f.pagamento;
