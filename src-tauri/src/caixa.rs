@@ -107,7 +107,16 @@ pub(crate) fn fechar_de(conn: &rusqlite::Connection, utilizador: i64, contado: i
     if !(0..=1_000_000_000_000i64).contains(&contado) {
         return Err("Valor inválido.".into());
     }
-    let esperado: i64 = movimentos(conn, false, utilizador)?.iter().map(|m| m.valor_cent).sum();
+    let hoje: i64 = movimentos(conn, false, utilizador)?.iter().map(|m| m.valor_cent).sum();
+    let fechado: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(esperado_cent), 0) FROM fecho_caixa
+             WHERE utilizador_id = ?1 AND date(momento) = date('now', 'localtime')",
+            params![utilizador],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let esperado = hoje - fechado;
     conn.execute(
         "INSERT INTO fecho_caixa (utilizador_id, esperado_cent, contado_cent) VALUES (?1, ?2, ?3)",
         params![utilizador, esperado, contado],

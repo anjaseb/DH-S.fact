@@ -265,7 +265,7 @@ fn falar(ip: &str, porta: &str, cert: &str, pedido: Value) -> Result<Value, Stri
     let servidor = rustls::pki_types::ServerName::try_from("dh-sfact.local").map_err(txt)?;
     let tcp = std::net::TcpStream::connect_timeout(&endereco, Duration::from_secs(5))
         .map_err(|_| "Não foi possível chegar ao PC principal. Veja a rede e a firewall.".to_string())?;
-    let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = tcp.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = tcp.set_write_timeout(Some(Duration::from_secs(5)));
     let mut f = rustls::StreamOwned::new(rustls::ClientConnection::new(Arc::new(cfg), servidor).map_err(txt)?, tcp);
     writeln!(f, "{}", pedido).map_err(txt)?;
